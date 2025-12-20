@@ -2,6 +2,9 @@
 
 namespace App\Models;
 
+use Sushi\Sushi;
+use DateTime;
+use LdapRecord\LdapRecordException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use App\Models;
@@ -10,7 +13,7 @@ use Exception;
 
 class AdOrganizationalUnits extends Model
 {
-    use \Sushi\Sushi;
+    use Sushi;
 
     public static array $objectClasses = [
         'top',
@@ -47,7 +50,7 @@ class AdOrganizationalUnits extends Model
     public static function allOus()
     {
         $setting = env('LDAP_BASE_DN');
-        $until = new \DateTime('+2 hours');
+        $until = new DateTime('+2 hours');
         $ous = OrganizationalUnit::in($setting)->cache($until)->recursive()->get()->sortBy('name');
         foreach ($ous as $ou) {
             $result[$ou->getFirstAttribute('distinguishedname')] = 
@@ -65,7 +68,7 @@ class AdOrganizationalUnits extends Model
         $ou->description = $data['description'];
         try {
             $ou->save();
-        } catch (\LdapRecord\LdapRecordException $e) {
+        } catch (LdapRecordException $e) {
             return 'Failed to create OU.'.$e;
         }
     }

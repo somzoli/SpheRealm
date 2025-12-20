@@ -2,13 +2,27 @@
 
 namespace App\Filament\Resources;
 
+use Filament\Schemas\Schema;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Infolists\Components\ImageEntry;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Select;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Actions\Action;
+use Throwable;
+use Filament\Actions\ViewAction;
+use App\Filament\Resources\AdUsersResource\Pages\ListAdUsers;
+use App\Filament\Resources\AdUsersResource\Pages\ViewAdUser;
 use App\Filament\Resources\AdUsersResource\Pages;
 use App\Filament\Resources\AdUsersResource\RelationManagers;
 use App\Models\AdUsers;
 use App\Models\AdGroups;
 use App\Models\AdOrganizationalUnits;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -18,35 +32,31 @@ use LdapRecord\Models\ActiveDirectory\User;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Filters;
 use Filament\Infolists;
-use Filament\Infolists\Infolist;
-use Filament\Infolists\Components\Section;
-use Filament\Infolists\Components\Tabs;
 use Filament\Notifications\Notification;
-use Filament\Forms\Components\Section as FormSection;
 use Filament\Forms\Components\Split;
 
 class AdUsersResource extends Resource
 {
     protected static ?string $model = AdUsers::class;
 
-    protected static ?string $navigationIcon = 'heroicon-o-user';
-    protected static ?string $navigationGroup = 'Domain';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-user';
+    protected static string | \UnitEnum | null $navigationGroup = 'Domain';
     protected static ?int $navigationSort = 0;
     protected static ?string $navigationLabel = 'Accounts';
 
-    public static function infolist(Infolist $infolist): Infolist
+    public static function infolist(Schema $schema): Schema
     {
-        return $infolist
-            ->schema([
+        return $schema
+            ->components([
                 Section::make('User data')
                 ->schema([
                     Tabs::make('Tabs')
                     ->tabs([
-                        Tabs\Tab::make('Basic Details')
+                        Tab::make('Basic Details')
                         ->columns(3)
                         ->icon('heroicon-o-document-magnifying-glass')
                         ->schema([
-                            Infolists\Components\ImageEntry::make('jpegphoto')
+                            ImageEntry::make('jpegphoto')
                                 ->label('Photo')
                                 ->height(100)
                                 ->circular()
@@ -54,25 +64,25 @@ class AdUsersResource extends Resource
                                 ->disk('public')
                                 ->columnSpanFull()
                                 ->visible(fn($record):bool => !empty($record->jpegphoto)),
-                            Infolists\Components\TextEntry::make('samaccountname'),
-                            Infolists\Components\TextEntry::make('mail'),
-                            Infolists\Components\TextEntry::make('displayname'),
-                            Infolists\Components\TextEntry::make('otherMailbox'),
-                            Infolists\Components\TextEntry::make('lastlogon'),
-                            Infolists\Components\TextEntry::make('accountexpires'),
-                            Infolists\Components\TextEntry::make('userprincipalname'),
-                            Infolists\Components\TextEntry::make('distinguishedname'),
-                            Infolists\Components\TextEntry::make('uidnumber'),
-                            Infolists\Components\TextEntry::make('whenchanged'),
-                            Infolists\Components\TextEntry::make('badpwdcount'),
-                            Infolists\Components\TextEntry::make('loginshell'),
-                            Infolists\Components\TextEntry::make('active')
+                            TextEntry::make('samaccountname'),
+                            TextEntry::make('mail'),
+                            TextEntry::make('displayname'),
+                            TextEntry::make('otherMailbox'),
+                            TextEntry::make('lastlogon'),
+                            TextEntry::make('accountexpires'),
+                            TextEntry::make('userprincipalname'),
+                            TextEntry::make('distinguishedname'),
+                            TextEntry::make('uidnumber'),
+                            TextEntry::make('whenchanged'),
+                            TextEntry::make('badpwdcount'),
+                            TextEntry::make('loginshell'),
+                            TextEntry::make('active')
                             ->badge(),
                         ]),
-                        Tabs\Tab::make('Membership')
+                        Tab::make('Membership')
                         ->icon('heroicon-o-user-group')
                         ->schema([
-                            Infolists\Components\TextEntry::make('memberof')
+                            TextEntry::make('memberof')
                                 ->columnSpanFull()
                                 ->listWithLineBreaks()
                                 ->html(), 
@@ -82,34 +92,34 @@ class AdUsersResource extends Resource
             ]);
     }
 
-    public static function  form(Form $form): Form
+    public static function  form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
-                FormSection::make([
-                    Forms\Components\TextInput::make('samaccountname')
+        return $schema
+            ->components([
+                Section::make([
+                    TextInput::make('samaccountname')
                     ->label('Username')
                     ->maxLength(50),
-                    Forms\Components\TextInput::make('name')
+                    TextInput::make('name')
                     ->maxLength(50),
-                    Forms\Components\TextInput::make('mail')
+                    TextInput::make('mail')
                     ->label('Email')
                     ->maxLength(255)
                     ->email(),
-                    Forms\Components\TextInput::make('description')
+                    TextInput::make('description')
                     ->maxLength(255),
-                    Forms\Components\TextInput::make('password')
+                    TextInput::make('password')
                         ->required()
                         ->maxLength(255)
                         ->password(),
                 ])->columns(2),
-                FormSection::make([
-                    Forms\Components\Select::make('groups')
+                Section::make([
+                    Select::make('groups')
                     ->options(AdGroups::allGroups())
                     ->multiple()
                     ->preload()
                     ->searchable(),
-                    Forms\Components\Select::make('organizational_unit')
+                    Select::make('organizational_unit')
                     ->options(AdOrganizationalUnits::allOus())
                     ->preload()
                     ->searchable()
@@ -129,35 +139,35 @@ class AdUsersResource extends Resource
                 ImageColumn::make('jpegphoto')
                 ->label('Photo')
                 ->circular(),
-                Tables\Columns\TextColumn::make('samaccountname')
+                TextColumn::make('samaccountname')
                 ->searchable()
                 ->sortable()
                 ->badge(),
-                Tables\Columns\TextColumn::make('active')
+                TextColumn::make('active')
                 ->searchable()
                 ->sortable(),
-                Tables\Columns\TextColumn::make('name')
+                TextColumn::make('name')
                 ->searchable()
                 ->sortable(),
-                Tables\Columns\TextColumn::make('mail')
+                TextColumn::make('mail')
                 ->searchable()
                 ->sortable()
                 ->icon('heroicon-m-envelope')
                 ->copyable()
                 ->copyMessage('Copied')
                 ->copyMessageDuration(1500),
-                Tables\Columns\TextColumn::make('otherMailbox')
+                TextColumn::make('otherMailbox')
                 ->searchable()
                 ->sortable()
                 ->icon('heroicon-m-envelope')
                 ->copyable()
                 ->copyMessage('Copied')
                 ->copyMessageDuration(1500),
-                Tables\Columns\TextColumn::make('description')
+                TextColumn::make('description')
                 ->searchable()
                 ->sortable()
                 ->wrap(),
-                Tables\Columns\TextColumn::make('distinguishedname')
+                TextColumn::make('distinguishedname')
                 ->searchable()
                 ->sortable()
                 ->wrap()
@@ -166,7 +176,7 @@ class AdUsersResource extends Resource
                 ->copyMessageDuration(1500)
             ])
             ->filters([
-                Filters\SelectFilter::make('active')
+                SelectFilter::make('active')
                 ->options([
                     'True' => 'Active',
                     'False' => 'Disabled',
@@ -174,37 +184,37 @@ class AdUsersResource extends Resource
                 ->label('Active Status'),
             ])
             ->headerActions([
-                Tables\Actions\Action::make('Create')
+                Action::make('Create')
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->icon('heroicon-o-user-plus')
                 ->modalIcon('heroicon-o-user-plus')
-                ->form([
-                    FormSection::make([
-                        Forms\Components\TextInput::make('username')
+                ->schema([
+                    Section::make([
+                        TextInput::make('username')
                         ->maxLength(50)
                         ->required(),
-                        Forms\Components\TextInput::make('name')
+                        TextInput::make('name')
                         ->maxLength(50)
                         ->required(),
-                        Forms\Components\TextInput::make('email')
+                        TextInput::make('email')
                         ->maxLength(255)
                         ->email()
                         ->required(),
-                        Forms\Components\TextInput::make('description')
+                        TextInput::make('description')
                         ->maxLength(255),
-                        Forms\Components\TextInput::make('password')
+                        TextInput::make('password')
                         ->required()
                         ->maxLength(255)
                         ->password(),
                     ])->columns(2),
-                    FormSection::make([
-                        Forms\Components\Select::make('groups')
+                    Section::make([
+                        Select::make('groups')
                         ->options(AdGroups::allGroups())
                         ->multiple()
                         ->required()
                         ->preload()
                         ->searchable(),
-                        Forms\Components\Select::make('organizational_unit')
+                        Select::make('organizational_unit')
                         ->options(AdOrganizationalUnits::allOus())
                         ->required()
                         ->preload()
@@ -218,7 +228,7 @@ class AdUsersResource extends Resource
                             ->icon('heroicon-m-check-circle')
                             ->success()
                             ->send();
-                    } catch (\Throwable $e) {
+                    } catch (Throwable $e) {
                         Notification::make()
                             ->title('Create Process Failed')
                             ->icon('heroicon-o-exclamation-triangle')
@@ -230,20 +240,20 @@ class AdUsersResource extends Resource
                     
                 }),
             ])
-            ->actions([
+            ->recordActions([
                 /*Tables\Actions\EditAction::make()
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->icon('heroicon-o-pencil')
                 ->modalIcon('heroicon-o-pencil-square'),*/ 
-                Tables\Actions\ViewAction::make(),
-                Tables\Actions\Action::make('ResetPasswd')
+                ViewAction::make(),
+                Action::make('ResetPasswd')
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->icon('heroicon-o-key')
                 ->modalIcon('heroicon-o-key')
                 ->color('warning')
-                ->form([
-                    FormSection::make([
-                        Forms\Components\TextInput::make('password')
+                ->schema([
+                    Section::make([
+                        TextInput::make('password')
                         ->required()
                         ->maxLength(255)
                         ->password(),
@@ -256,7 +266,7 @@ class AdUsersResource extends Resource
                             ->icon('heroicon-m-check-circle')
                             ->success()
                             ->send();
-                    } catch (\Throwable $e) {
+                    } catch (Throwable $e) {
                         Notification::make()
                             ->title('Process Failed')
                             ->icon('heroicon-o-exclamation-triangle')
@@ -268,7 +278,7 @@ class AdUsersResource extends Resource
                     
                 }),
             ])
-            ->bulkActions([
+            ->toolbarActions([
                 /*Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\DeleteBulkAction::make(),
                 ]),*/
@@ -285,10 +295,10 @@ class AdUsersResource extends Resource
     public static function getPages(): array
     {
         return [
-            'index' => Pages\ListAdUsers::route('/'),
+            'index' => ListAdUsers::route('/'),
             //'create' => Pages\CreateAdUsers::route('/create'),
             //'edit' => Pages\EditAdUsers::route('/{record}/edit'),
-            'view' => Pages\ViewAdUser::route('/{record}'),
+            'view' => ViewAdUser::route('/{record}'),
         ];
     }
 

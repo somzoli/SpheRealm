@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\AdUsersResource\Pages;
 
+use Throwable;
 use App\Filament\Resources\AdUsersResource;
 use App\Models\AdUsers;
 use Filament\Actions;
@@ -24,7 +25,7 @@ class CreateAdUsers extends CreateRecord
                         ->icon('heroicon-m-check-circle')
                         ->success()
                         ->send();
-                } catch (\Throwable $e) {
+                } catch (Throwable $e) {
                     Notification::make()
                         ->title('Create Process Failed')
                         ->icon('heroicon-o-exclamation-triangle')

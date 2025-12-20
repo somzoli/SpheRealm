@@ -2,11 +2,16 @@
 
 namespace App\Filament\Resources;
 
+use Filament\Schemas\Schema;
+use Filament\Schemas\Components\Section;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Actions\EditAction;
+use Filament\Actions\BulkActionGroup;
+use App\Filament\Resources\SettingsResource\Pages\ListSettings;
 use App\Filament\Resources\SettingsResource\Pages;
 use App\Filament\Resources\SettingsResource\RelationManagers;
 use App\Models\Settings;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -19,15 +24,15 @@ class SettingsResource extends Resource
 {
     protected static ?string $model = Settings::class;
 
-    protected static ?string $navigationIcon = 'solar-settings-bold';
+    protected static string | \BackedEnum | null $navigationIcon = 'solar-settings-bold';
     protected static ?int $navigationSort = 0;
-    protected static ?string $navigationGroup = 'Settings';
+    protected static string | \UnitEnum | null $navigationGroup = 'Settings';
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
-                Forms\Components\Section::make()
+        return $schema
+            ->components([
+                Section::make()
                     ->description('Property')
                     ->columns(1)
                     ->schema([
@@ -47,13 +52,13 @@ class SettingsResource extends Resource
         return $table
             ->columns([
                 Stack::make([
-                    Tables\Columns\TextColumn::make('label')
+                    TextColumn::make('label')
                         ->label('Option')
                         ->sortable()
                         ->searchable()
                         ->badge()
                         ->description(fn ($record): string => $record->description),
-                    Tables\Columns\TextColumn::make('value')
+                    TextColumn::make('value')
                         ->formatStateUsing(fn ($state) => $state === null ? 'Empty' : $state)
                         ->sortable()
                         ->searchable(),
@@ -66,11 +71,11 @@ class SettingsResource extends Resource
             ->filters([
                 //
             ])
-            ->actions([
-                Tables\Actions\EditAction::make(),
+            ->recordActions([
+                EditAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
+            ->toolbarActions([
+                BulkActionGroup::make([
                  //   Tables\Actions\DeleteBulkAction::make(),
                 ]),
             ]);
@@ -86,7 +91,7 @@ class SettingsResource extends Resource
     public static function getPages(): array
     {
         return [
-            'index' => Pages\ListSettings::route('/'),
+            'index' => ListSettings::route('/'),
             //'create' => Pages\CreateSettings::route('/create'),
             //'edit' => Pages\EditSettings::route('/{record}/edit'),
         ];

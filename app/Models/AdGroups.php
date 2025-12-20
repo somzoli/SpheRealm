@@ -1,6 +1,9 @@
 <?php
 
 namespace App\Models;
+use Sushi\Sushi;
+use DateTime;
+use LdapRecord\LdapRecordException;
 use App\Models;
 use LdapRecord\Models\ActiveDirectory\Group;
 use LdapRecord\Models\ActiveDirectory\User;
@@ -10,7 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class AdGroups extends Model
 {
-    use \Sushi\Sushi;
+    use Sushi;
 
     public static array $objectClasses = [
         'top',
@@ -57,7 +60,7 @@ class AdGroups extends Model
     public static function allGroups($data = null)
     {
         $setting = env('LDAP_BASE_DN');
-        $until = new \DateTime('+2 hours');
+        $until = new DateTime('+2 hours');
         $groups = Group::in($setting)->cache($until)->recursive()->get()->sortBy('name');
         foreach ($groups as $group) {
             $result[$group->getFirstAttribute('distinguishedname')] = 
@@ -82,7 +85,7 @@ class AdGroups extends Model
                     $group->members()->attach($usr);
                 }
             }
-        } catch (\LdapRecord\LdapRecordException $e) {
+        } catch (LdapRecordException $e) {
             return 'Failed to create Group.'.$e;
         }
     }

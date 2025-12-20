@@ -2,6 +2,12 @@
 
 namespace App\Filament\Widgets;
 
+use App\Models\User;
+use App\Models\AdUsers;
+use App\Models\AdGroups;
+use App\Models\AdOrganizationalUnits;
+use App\Models\Client;
+use App\Models\SshKeys;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use BezhanSalleh\FilamentShield\Traits\HasWidgetShield;
@@ -15,12 +21,12 @@ class Stats extends BaseWidget
 
     protected function getStats(): array
     {
-        $users = Models\User::query()->count();
-        $adusers = Models\AdUsers::query()->count();
-        $adgroups = Models\AdGroups::query()->count();
-        $adous = Models\AdOrganizationalUnits::query()->count();
-        $computers = Models\Client::query()->count();
-        $sshkeys = Models\SshKeys::query()->count();
+        $users = User::query()->count();
+        $adusers = AdUsers::query()->count();
+        $adgroups = AdGroups::query()->count();
+        $adous = AdOrganizationalUnits::query()->count();
+        $computers = Client::query()->count();
+        $sshkeys = SshKeys::query()->count();
 
         return [
             Stat::make('Number Of Local Users', $users),

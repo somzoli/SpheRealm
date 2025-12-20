@@ -2,11 +2,22 @@
 
 namespace App\Filament\Resources;
 
+use Filament\Schemas\Schema;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Select;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Actions\Action;
+use Throwable;
+use Filament\Actions\EditAction;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteBulkAction;
+use App\Filament\Resources\ClientResource\Pages\ListClients;
+use App\Filament\Resources\ClientResource\Pages\CreateClient;
 use App\Filament\Resources\ClientResource\Pages;
 use App\Filament\Resources\ClientResource\RelationManagers;
 use App\Models\Client;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -19,25 +30,25 @@ class ClientResource extends Resource
 {
     protected static ?string $model = Client::class;
 
-    protected static ?string $navigationIcon = 'heroicon-s-computer-desktop';
-    protected static ?string $navigationGroup = 'Domain';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-s-computer-desktop';
+    protected static string | \UnitEnum | null $navigationGroup = 'Domain';
     protected static ?int $navigationSort = 3;
     protected static ?string $navigationLabel = 'Computers';
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
-                Forms\Components\TextInput::make('name')
+        return $schema
+            ->components([
+                TextInput::make('name')
                     ->unique(ignoreRecord: true)
                     ->required()
                     ->label('Client Name'),
-                    Forms\Components\TextInput::make('ip')
+                    TextInput::make('ip')
                     ->unique(ignoreRecord: true)
                     ->required()
                     ->ipv4()
                     ->label('IP address'),
-                    Forms\Components\Select::make('type')
+                    Select::make('type')
                     ->required()
                     ->label('Type')
                     ->options([
@@ -45,7 +56,7 @@ class ClientResource extends Resource
                         'windows' => 'Windows',
                         'macos' => 'MacOs',
                     ]),
-                    Forms\Components\TextInput::make('description')
+                    TextInput::make('description')
                     ->label('Description'),
                     /*Forms\Components\TextInput::make('port')
                     ->required()
@@ -60,17 +71,17 @@ class ClientResource extends Resource
     {
         return $table
             ->columns([
-                Tables\Columns\TextColumn::make('name')
+                TextColumn::make('name')
                 ->searchable()
                 ->sortable(),
-                Tables\Columns\TextColumn::make('ip')
+                TextColumn::make('ip')
                 ->searchable()
                 ->sortable(),
-                Tables\Columns\TextColumn::make('type')
+                TextColumn::make('type')
                 ->label('Type')
                 ->searchable()
                 ->sortable(),
-                Tables\Columns\TextColumn::make('description')
+                TextColumn::make('description')
                 ->searchable()
                 ->sortable(),
                 /*Tables\Columns\TextColumn::make('port')
@@ -81,21 +92,21 @@ class ClientResource extends Resource
                 //
             ])
             ->headerActions([
-                Tables\Actions\Action::make('Create')
+                Action::make('Create')
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->icon('heroicon-o-user-plus')
                 ->modalIcon('heroicon-o-user-plus')
-                ->form([
-                    Forms\Components\TextInput::make('name')
+                ->schema([
+                    TextInput::make('name')
                     ->unique(ignoreRecord: true)
                     ->required()
                     ->label('Client Name'),
-                    Forms\Components\TextInput::make('ip')
+                    TextInput::make('ip')
                     ->unique(ignoreRecord: true)
                     ->required()
                     ->ipv4()
                     ->label('IP address'),
-                    Forms\Components\Select::make('type')
+                    Select::make('type')
                     ->required()
                     ->label('Type')
                     ->options([
@@ -103,7 +114,7 @@ class ClientResource extends Resource
                         'windows' => 'Windows',
                         'macos' => 'MacOs',
                     ]),
-                    Forms\Components\TextInput::make('description')
+                    TextInput::make('description')
                     ->label('Description'),
                     /*Forms\Components\TextInput::make('port')
                     ->required()
@@ -120,7 +131,7 @@ class ClientResource extends Resource
                             ->success()
                             ->send();
                 }),
-                Tables\Actions\Action::make('import')
+                Action::make('import')
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->label('Import Clients')
                 ->action(function ($record) {
@@ -133,7 +144,7 @@ class ClientResource extends Resource
                                 ->persistent()
                                 ->success()
                                 ->send();
-                    } catch (\Throwable $e) {
+                    } catch (Throwable $e) {
                         // Show error message to user
                         Notification::make()
                                 ->title('Connection error')
@@ -147,13 +158,13 @@ class ClientResource extends Resource
                 ->icon('heroicon-s-inbox-arrow-down')
                 ->color('warning'),
             ])
-            ->actions([
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+            ->recordActions([
+                EditAction::make(),
+                DeleteAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+            ->toolbarActions([
+                BulkActionGroup::make([
+                    DeleteBulkAction::make(),
                 ]),
             ]);
     }
@@ -168,8 +179,8 @@ class ClientResource extends Resource
     public static function getPages(): array
     {
         return [
-            'index' => Pages\ListClients::route('/'),
-            'create' => Pages\CreateClient::route('/create'),
+            'index' => ListClients::route('/'),
+            'create' => CreateClient::route('/create'),
             //'edit' => Pages\EditClient::route('/{record}/edit'),
         ];
     }

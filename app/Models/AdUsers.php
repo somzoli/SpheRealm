@@ -1,6 +1,11 @@
 <?php
 
 namespace App\Models;
+use Sushi\Sushi;
+use DateTime;
+use LdapRecord\LdapRecordException;
+use LdapRecord\Exceptions\InsufficientAccessException;
+use LdapRecord\Exceptions\ConstraintException;
 use App\Models;
 
 //use LdapRecord\Models\Model;
@@ -14,7 +19,7 @@ use Exception;
 
 class AdUsers extends Model
 {
-    use \Sushi\Sushi;
+    use Sushi;
 
     public static array $objectClasses = [
         'top',
@@ -71,7 +76,7 @@ class AdUsers extends Model
         ini_set('memory_limit', '1024M');
 		ini_set('max_execution_time', '3000');
 		$setting = env('LDAP_BASE_DN');
-        $until = new \DateTime('+2 hours');
+        $until = new DateTime('+2 hours');
         $users = User::in($setting)->cache($until)->recursive()->get()->sortBy('name');
         foreach ($users as $user) {
             // Store avatar
@@ -107,7 +112,7 @@ class AdUsers extends Model
     public static function allUsers($data = null)
     {
         $setting = env('LDAP_BASE_DN');
-        $until = new \DateTime('+2 hours');
+        $until = new DateTime('+2 hours');
         $users = User::in($setting)->cache($until)->recursive()->get()->sortBy('name');
         foreach ($users as $user) {
             $result[$user->getFirstAttribute('distinguishedname')] = 
@@ -139,7 +144,7 @@ class AdUsers extends Model
                     $user->groups()->attach($grp);
                 }
             }
-        } catch (\LdapRecord\LdapRecordException $e) {
+        } catch (LdapRecordException $e) {
             return 'Failed to create User.'.$e;
         }
     }
@@ -150,13 +155,13 @@ class AdUsers extends Model
         $user->unicodePwd = $data['password'];
         try {
             $user->save();
-        } catch (\LdapRecord\Exceptions\InsufficientAccessException $ex) {
+        } catch (InsufficientAccessException $ex) {
             // The currently bound LDAP user does nothave permission to reset passwords.
             return 'Failed resetting password'.$ex;
-        } catch (\LdapRecord\Exceptions\ConstraintException $ex) {
+        } catch (ConstraintException $ex) {
             // The users new password does not abide by the domains password policy.
             return 'Failed resetting password'.$ex;
-        } catch (\LdapRecord\LdapRecordException $ex) {
+        } catch (LdapRecordException $ex) {
             // Failed resetting password. Get the last LDAP error to determine the cause of failure.
             return 'Failed resetting password'.$ex;
         }

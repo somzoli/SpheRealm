@@ -2,6 +2,19 @@
 
 namespace App\Filament\Resources;
 
+use Filament\Schemas\Schema;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Select;
+use Throwable;
+use Filament\Actions\ViewAction;
+use App\Filament\Resources\AdOrganizationalUnitsResource\Pages\ListAdOrganizationalUnits;
+use App\Filament\Resources\AdOrganizationalUnitsResource\Pages\ViewAdOrganizationalUnits;
 use App\Filament\Resources\AdOrganizationalUnitsResource\Pages;
 use App\Filament\Resources\AdOrganizationalUnitsResource\RelationManagers;
 use App\Models\AdOrganizationalUnits;
@@ -15,10 +28,6 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Filament\Infolists;
-use Filament\Infolists\Infolist;
-use Filament\Infolists\Components\Section;
-use Filament\Infolists\Components\Tabs;
-use Filament\Forms\Components\Section as FormSection;
 use Filament\Forms\Components\Split;
 use Filament\Notifications\Notification;
 
@@ -26,32 +35,32 @@ class AdOrganizationalUnitsResource extends Resource
 {
     protected static ?string $model = AdOrganizationalUnits::class;
 
-    protected static ?string $navigationIcon = 'heroicon-c-building-library';
-    protected static ?string $navigationGroup = 'Domain';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-c-building-library';
+    protected static string | \UnitEnum | null $navigationGroup = 'Domain';
     protected static ?int $navigationSort = 2;
     protected static ?string $navigationLabel = 'Org Units';
 
-    public static function infolist(Infolist $infolist): Infolist
+    public static function infolist(Schema $schema): Schema
     {
-        return $infolist
-            ->schema([
+        return $schema
+            ->components([
                 Section::make('User data')
                 ->schema([
                     Tabs::make('Tabs')
                     ->tabs([
-                        Tabs\Tab::make('Basic Details')
+                        Tab::make('Basic Details')
                         ->columns(3)
                         ->icon('heroicon-o-document-magnifying-glass')
                         ->schema([
-                            Infolists\Components\TextEntry::make('name'),
-                            Infolists\Components\TextEntry::make('distinguishedname'),
-                            Infolists\Components\TextEntry::make('description'),
-                            Infolists\Components\TextEntry::make('whencreated'),
-                            Infolists\Components\TextEntry::make('whenchanged'),
-                            Infolists\Components\TextEntry::make('showinadvancedviewonly'),
-                            Infolists\Components\TextEntry::make('objectcategory'),
-                            Infolists\Components\TextEntry::make('iscriticalsystemobject'),
-                            Infolists\Components\TextEntry::make('gplink')
+                            TextEntry::make('name'),
+                            TextEntry::make('distinguishedname'),
+                            TextEntry::make('description'),
+                            TextEntry::make('whencreated'),
+                            TextEntry::make('whenchanged'),
+                            TextEntry::make('showinadvancedviewonly'),
+                            TextEntry::make('objectcategory'),
+                            TextEntry::make('iscriticalsystemobject'),
+                            TextEntry::make('gplink')
                         ]),
                     ])
                 ])
@@ -62,17 +71,17 @@ class AdOrganizationalUnitsResource extends Resource
     {
         return $table
             ->columns([
-                Tables\Columns\TextColumn::make('name')
+                TextColumn::make('name')
                 ->searchable()
                 ->sortable()
                 ->badge(),
-                Tables\Columns\TextColumn::make('distinguishedname')
+                TextColumn::make('distinguishedname')
                 ->searchable()
                 ->sortable()
                 ->copyable()
                 ->copyMessage('Copied')
                 ->copyMessageDuration(1500),
-                Tables\Columns\TextColumn::make('description')
+                TextColumn::make('description')
                 ->searchable()
                 ->sortable(),
             ])
@@ -80,20 +89,20 @@ class AdOrganizationalUnitsResource extends Resource
                 //
             ])
             ->headerActions([
-                Tables\Actions\Action::make('Create OrganizationalUnit')
+                Action::make('Create OrganizationalUnit')
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->icon('heroicon-o-plus')
                 ->modalIcon('heroicon-o-plus')
-                ->form([
-                    FormSection::make([
-                        Forms\Components\TextInput::make('name')
+                ->schema([
+                    Section::make([
+                        TextInput::make('name')
                         ->maxLength(50)
                         ->required(),
-                        Forms\Components\TextInput::make('description')
+                        TextInput::make('description')
                         ->maxLength(255),
                     ])->columns(2),
-                    FormSection::make([
-                        Forms\Components\Select::make('organizational_unit')
+                    Section::make([
+                        Select::make('organizational_unit')
                         ->options(AdOrganizationalUnits::allOus())
                         ->preload()
                         ->searchable()
@@ -106,7 +115,7 @@ class AdOrganizationalUnitsResource extends Resource
                             ->icon('heroicon-m-check-circle')
                             ->success()
                             ->send();
-                    } catch (\Throwable $e) {
+                    } catch (Throwable $e) {
                         Notification::make()
                             ->title('Create Process Failed')
                             ->icon('heroicon-o-exclamation-triangle')
@@ -118,11 +127,11 @@ class AdOrganizationalUnitsResource extends Resource
                     
                 }),
             ])
-            ->actions([
+            ->recordActions([
                 //Tables\Actions\EditAction::make(),
-                Tables\Actions\ViewAction::make(),
+                ViewAction::make(),
             ])
-            ->bulkActions([
+            ->toolbarActions([
                 /*Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\DeleteBulkAction::make(),
                 ]),*/
@@ -139,10 +148,10 @@ class AdOrganizationalUnitsResource extends Resource
     public static function getPages(): array
     {
         return [
-            'index' => Pages\ListAdOrganizationalUnits::route('/'),
+            'index' => ListAdOrganizationalUnits::route('/'),
             //'create' => Pages\CreateAdOrgUnits::route('/create'),
             //'edit' => Pages\EditAdOrgUnits::route('/{record}/edit'),
-            'view' => Pages\ViewAdOrganizationalUnits::route('/{record}'),
+            'view' => ViewAdOrganizationalUnits::route('/{record}'),
         ];
     }
 
