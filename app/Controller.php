@@ -50,6 +50,40 @@ class Controller
 		}
 	}
 
+	public static function importUsersFromGroup($groupName)
+	{
+		$members = (! empty(Group::find($groupName['name']))) ? Group::find($groupName['name'])->members()->get() : throw new Exception('Ldap group query failed!');
+		$adminusers =  User::get();
+		// Collect datas
+		foreach ($members as $member) {
+			$objectguid = (! empty($member->getConvertedGuid())) ? $member->getConvertedGuid() : null;
+			$guids[] = $objectguid;
+		}
+		// Delete if not exist anymore
+		/*if (! empty($guids)) {
+			foreach ($adminusers as $adminuser) {
+				(! in_array($adminuser->guid, $guids) && $adminuser->guid) ? User::where('guid', $adminuser->guid)->delete() : null;
+			}
+		}*/
+		// Store
+		foreach ($members as $member) {
+			$realname = (empty($member->displayname[0])) ? $member->name[0] : $member->displayname[0];
+			$email = (! empty($member->mail[0])) ? $member->mail[0] : null;
+			$objectguid = (! empty($member->getConvertedGuid())) ? $member->getConvertedGuid() : null;
+			$samaccountname = $member->samaccountname[0];
+			User::updateOrCreate(
+				['guid' => $objectguid],
+				[
+					'name' => $samaccountname,
+					'realname' => $realname,
+					'email' => $email,
+					'domain' => env('LDAP_CONNECTION', 'LDAP'),
+					'guid' => $objectguid,
+				]
+			);
+		}
+	}
+
 	public static function importServers()
 	{
 		// Set php limits for large datas

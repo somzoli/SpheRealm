@@ -17,6 +17,7 @@ use App\Filament\Resources\UsersResource\Pages\ManageUsers;
 use App\Filament\Resources\UsersResource\Pages;
 use App\Filament\Resources\UsersResource\RelationManagers;
 use App\Models\Users;
+use App\Models\AdGroups;
 use Filament\Forms;
 use Filament\Resources\Resource;
 use Filament\Tables;
@@ -115,6 +116,8 @@ class UsersResource extends Resource
                 Action::make('import')
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->label('Import Users')
+                ->icon('heroicon-s-inbox-arrow-down')
+                ->color('warning')
                 ->action(function ($record) {
                     try {
                         // Run import in Helper
@@ -135,9 +138,39 @@ class UsersResource extends Resource
                                 ->danger()
                                 ->send();
                     }
-                })
+                }),
+                Action::make('importgroup')
+                ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
+                ->label('Import Users From Group')
                 ->icon('heroicon-s-inbox-arrow-down')
-                ->color('warning'),
+                ->color('success')
+                ->schema([
+                    Select::make('name')
+                        ->label('Group')
+                        ->options(AdGroups::query()->pluck('name', 'distinguishedname'))
+                        ->required(),
+                ])
+                ->action(function ($data) {
+                    try {
+                        // Run import from group
+                        Controller::importUsersFromGroup($data);
+                        Notification::make()
+                                ->title('Import done')
+                                ->icon('heroicon-m-check-circle')
+                                ->persistent()
+                                ->success()
+                                ->send();
+                    } catch (Throwable $e) {
+                        // Show error message to user
+                        Notification::make()
+                                ->title('Connection error')
+                                ->icon('heroicon-o-exclamation-triangle')
+                                ->body($e->getMessage())
+                                ->persistent()
+                                ->danger()
+                                ->send();
+                    }
+                }),
             ])
             ->filters([
                 //
