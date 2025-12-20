@@ -49,6 +49,7 @@ class AdUsersResource extends Resource
         return $schema
             ->components([
                 Section::make('User data')
+                ->columnSpan('full')
                 ->schema([
                     Tabs::make('Tabs')
                     ->tabs([

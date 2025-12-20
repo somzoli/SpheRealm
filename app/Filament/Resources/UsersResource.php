@@ -89,6 +89,7 @@ class UsersResource extends Resource
                 ->schema([
                     Section::make()
                     ->columns(2)
+                    ->columnSpan('full')
                     ->schema([
                         TextInput::make('name')
                         ->label('Username')

@@ -37,6 +37,7 @@ class SshKeysResource extends Resource
             ->components([
                 \Filament\Schemas\Components\Section::make()
                 ->description('Properties')
+                ->columnSpan('full')
                 ->columns(1)
                 ->schema([
                     TextInput::make('name')
@@ -49,23 +50,26 @@ class SshKeysResource extends Resource
                     ->unique(ignoreRecord: true),
                     TextInput::make('description')
                     ->maxLength(255),
-                ])->collapsible()->persistCollapsed(),
+                ]),
                 \Filament\Schemas\Components\Section::make()
                 ->description('Key Data')
                 ->columns(2)
+                ->columnSpan('full')
                 ->schema([
                     Textarea::make('private')
                     ->label('Private KEY content')
                     ->required()
                     ->maxLength(5000)
-                    ->autosize()
+                    ->rows(10)
+                    ->cols(20)
                     ->unique(ignoreRecord: true),
                     Textarea::make('public')
                     ->label('Public KEY content')
                     ->maxLength(5000)
-                    ->autosize()
+                    ->rows(10)
+                    ->cols(20)
                     ->unique(ignoreRecord: true),
-                ])->collapsible()->persistCollapsed()
+                ])
             ]);
     }
 

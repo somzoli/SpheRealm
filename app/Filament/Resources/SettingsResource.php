@@ -33,6 +33,7 @@ class SettingsResource extends Resource
         return $schema
             ->components([
                 Section::make()
+                    ->columnSpan('full')
                     ->description('Property')
                     ->columns(1)
                     ->schema([

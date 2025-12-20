@@ -43,12 +43,12 @@ class ClientResource extends Resource
                     ->unique(ignoreRecord: true)
                     ->required()
                     ->label('Client Name'),
-                    TextInput::make('ip')
+                TextInput::make('ip')
                     ->unique(ignoreRecord: true)
                     ->required()
                     ->ipv4()
                     ->label('IP address'),
-                    Select::make('type')
+                Select::make('type')
                     ->required()
                     ->label('Type')
                     ->options([
@@ -56,7 +56,7 @@ class ClientResource extends Resource
                         'windows' => 'Windows',
                         'macos' => 'MacOs',
                     ]),
-                    TextInput::make('description')
+                TextInput::make('description')
                     ->label('Description'),
                     /*Forms\Components\TextInput::make('port')
                     ->required()
