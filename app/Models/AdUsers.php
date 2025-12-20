@@ -64,7 +64,7 @@ class AdUsers extends Model
 
     public static function getGroups($user)
     {
-        $groups = $user->groups()->get();
+        $groups = $user->groups()->recursive()->get();
         foreach ($groups as $group) {
             $data[] =  $group->getName();
         }

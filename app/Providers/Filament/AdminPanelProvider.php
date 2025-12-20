@@ -35,6 +35,7 @@ class AdminPanelProvider extends PanelProvider
             ->brandName('SpheRealm')
             ->brandLogo(asset('images/logo.png'))
             ->darkModeBrandLogo(asset('images/logo-dark.png'))
+            ->favicon(asset('images/favicon.png'))
             ->colors([
                 'primary' => Color::Teal,
             ])
