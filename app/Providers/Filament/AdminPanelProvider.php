@@ -29,6 +29,7 @@ class AdminPanelProvider extends PanelProvider
         return $panel
             ->default()
             ->id('admin')
+            ->spa()
             ->path('')
             ->login(Loginoc::class)
             ->brandName('SpheRealm')
@@ -83,6 +84,11 @@ class AdminPanelProvider extends PanelProvider
             ->sidebarWidth('16rem')
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->maxContentWidth(Width::Full)
+            ->navigationGroups([
+                'Domain',
+                'Access shield',
+                'Settings',
+            ]);
             ;
     }
 }
