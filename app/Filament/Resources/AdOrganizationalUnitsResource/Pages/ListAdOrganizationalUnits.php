@@ -2,9 +2,8 @@
 
 namespace App\Filament\Resources\AdOrganizationalUnitsResource\Pages;
 
-use Filament\Actions\CreateAction;
 use App\Filament\Resources\AdOrganizationalUnitsResource;
-use Filament\Actions;
+use App\Filament\Support\AdActions;
 use Filament\Resources\Pages\ListRecords;
 
 class ListAdOrganizationalUnits extends ListRecords
@@ -14,7 +13,7 @@ class ListAdOrganizationalUnits extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            //CreateAction::make(),
+            (new AdActions)->refresh(),
         ];
     }
 }

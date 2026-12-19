@@ -43,9 +43,10 @@
 ## Active Directory administration
 - Changes need the `super_admin` role. Others can browse with the view permissions; for the AD Browser grant `View:AdBrowser` (created by `php artisan shield:generate --all`).
 - The LDAP account in .env needs write permission in the directory, and passwords can only be set over LDAPS or StartTLS (LDAP_SSL / LDAP_TLS).
+- Listings are cached for `AD_CACHE_TTL` seconds (default 300, 0 turns it off). Changes made in the panel are visible immediately; changes made elsewhere after the cache expires or with the Refresh button.
 
 ## Dashboard charts
-- New objects, last logon, account status, password age, operating systems and largest groups, read from the directory and cached for a minute.
+- New objects, last logon, account status, password age, operating systems and largest groups, read from the directory and cached (see `AD_CACHE_TTL`).
 - Every chart has its own permission (for example `View:AdAccountStatus`). After an update create the new ones: php artisan shield:generate --all --option=permissions --panel=admin
 
 ## Remote access

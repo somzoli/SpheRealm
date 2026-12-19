@@ -8,7 +8,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class AdGroups extends Model
 {
-    use \Sushi\Sushi, Concerns\MirrorsDirectory;
+    use \Sushi\Sushi, Concerns\MirrorsDirectory {
+        Concerns\MirrorsDirectory::getRows insteadof \Sushi\Sushi;
+    }
 
     public static array $objectClasses = [
         'top',
@@ -34,10 +36,8 @@ class AdGroups extends Model
         'samaccountname' => 'string',
     ];
 
-    public function getRows()
+    protected function directoryRows(): array
     {
-        ini_set('memory_limit', '1024M');
-		ini_set('max_execution_time', '3000');
         $groups = Group::query()->paginate()->sortBy('name');
         foreach ($groups as $group) {
             $groupdata[] = [

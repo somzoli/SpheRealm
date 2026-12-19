@@ -104,6 +104,9 @@ return [
     'cache' => [
         'enabled' => env('LDAP_CACHE', false),
         'driver' => env('CACHE_DRIVER', 'file'),
+        // Seconds the panel keeps directory listings in the application cache (CACHE_STORE).
+        // Independent of LDAP_CACHE; 0 turns it off.
+        'ttl' => env('AD_CACHE_TTL', 300),
     ],
 
 ];

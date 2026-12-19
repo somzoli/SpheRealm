@@ -697,9 +697,10 @@ class ActiveDirectory
         Cache::forever('ad.version', uniqid('', true));
     }
 
-    private function cached(string $key, \Closure $callback): array
+    /** Remember a listing until it expires or the directory is changed from the panel. */
+    public function cached(string $key, \Closure $callback): array
     {
-        return Cache::remember('ad.'.Cache::get('ad.version', '0').'.'.$key, 60, $callback);
+        return Cache::remember('ad.'.Cache::get('ad.version', '0').'.'.$key, (int) config('ldap.cache.ttl', 300), $callback);
     }
 
     private function sorted(iterable $entries): array

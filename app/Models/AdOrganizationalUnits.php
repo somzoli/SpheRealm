@@ -7,7 +7,9 @@ use LdapRecord\Models\ActiveDirectory\OrganizationalUnit;
 
 class AdOrganizationalUnits extends Model
 {
-    use \Sushi\Sushi, Concerns\MirrorsDirectory;
+    use \Sushi\Sushi, Concerns\MirrorsDirectory {
+        Concerns\MirrorsDirectory::getRows insteadof \Sushi\Sushi;
+    }
 
     public static array $objectClasses = [
         'top',
@@ -29,7 +31,7 @@ class AdOrganizationalUnits extends Model
         'gplink' => 'string',
     ];
 
-    public function getRows()
+    protected function directoryRows(): array
     {
         $ous = OrganizationalUnit::query()->paginate()->sortBy('name');
         foreach ($ous as $ou) {

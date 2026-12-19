@@ -2,9 +2,8 @@
 
 namespace App\Filament\Resources\AdGroupsResource\Pages;
 
-use Filament\Actions\CreateAction;
 use App\Filament\Resources\AdGroupsResource;
-use Filament\Actions;
+use App\Filament\Support\AdActions;
 use Filament\Resources\Pages\ListRecords;
 
 class ListAdGroups extends ListRecords
@@ -14,7 +13,7 @@ class ListAdGroups extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            //CreateAction::make(),
+            (new AdActions)->refresh(),
         ];
     }
 }

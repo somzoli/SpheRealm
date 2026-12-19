@@ -348,6 +348,31 @@ class AdActions
             ]));
     }
 
+    /** Read the listing again, for changes that were not made in the panel. */
+    public function refresh(): Action
+    {
+        return Action::make('refresh')
+            ->label('Refresh')
+            ->icon('heroicon-o-arrow-path')
+            ->color('gray')
+            ->action(function ($livewire) {
+                self::ad()->flush();
+
+                try {
+                    $livewire->getTable()->getModel()::refreshRows();
+                } catch (Throwable $e) {
+                    report($e);
+                    Notification::make()->title('Refresh failed')->body(e(ActiveDirectory::explain($e)))
+                        ->danger()->persistent()->send();
+
+                    return;
+                }
+
+                $livewire->flushCachedTableRecords();
+                Notification::make()->title('List refreshed')->success()->send();
+            });
+    }
+
     // --------------------------------------------------------------- Helpers
 
     private function make(string $name, string $label, string $icon, string $color = 'gray'): Action

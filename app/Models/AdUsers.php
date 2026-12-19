@@ -12,7 +12,9 @@ use LdapRecord\Models\Attributes\Timestamp;
 
 class AdUsers extends Model
 {
-    use \Sushi\Sushi, Concerns\MirrorsDirectory;
+    use \Sushi\Sushi, Concerns\MirrorsDirectory {
+        Concerns\MirrorsDirectory::getRows insteadof \Sushi\Sushi;
+    }
 
     public static array $objectClasses = [
         'top',
@@ -65,10 +67,8 @@ class AdUsers extends Model
         return (!empty($data)) ? implode(",",$data) : null;
     }
 
-    public function getRows()
+    protected function directoryRows(): array
     {
-        ini_set('memory_limit', '1024M');
-		ini_set('max_execution_time', '3000');
         $users = User::query()->select(['*', 'msds-user-account-control-computed'])->paginate()->sortBy('name');
         foreach ($users as $user) {
             // Store avatar
@@ -76,7 +76,7 @@ class AdUsers extends Model
             $avatar_exist = !empty($avatar) ? Storage::disk('public')->exists('storage/avatars/'.$user->getFirstAttribute('samaccountname').'.jpeg') : null;
             $avatar_local = $avatar_exist ? Storage::disk('public')->get('storage/avatars/'.$user->getFirstAttribute('samaccountname').'.jpeg') : null;
             $avatar != $avatar_local ? Storage::disk('public')->put('storage/avatars/'.$user->getFirstAttribute('samaccountname').'.jpeg', $avatar) : null;
-            $imageurl = $avatar_exist ? Storage::disk('public')->url('storage/avatars/'.$user->getFirstAttribute('samaccountname').'.jpeg') : null;
+            $imageurl = !empty($avatar) ? Storage::disk('public')->url('storage/avatars/'.$user->getFirstAttribute('samaccountname').'.jpeg') : null;
             $data[] = [
                 'id' => $user->getConvertedGuid(),
                 'active' => $user->isEnabled() ? 'True' : 'False',
