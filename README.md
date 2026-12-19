@@ -17,6 +17,7 @@
     - Organizational Units: create, edit, rename, move, delete (with content)
     - Domain Computers: create, edit, move, delete, enable/disable, reset account
     - AD Browser: all of the above in a directory tree, with search
+    - DNS: forward and reverse zones (create, delete, dynamic updates, aging), A, AAAA, CNAME, MX, TXT, SRV, PTR, NS and SOA records, with automatic PTR records
 
 ## Dependencies
 - OS: Linux
@@ -44,6 +45,12 @@
 - Changes need the `super_admin` role. Others can browse with the view permissions; for the AD Browser grant `View:AdBrowser` (created by `php artisan shield:generate --all`).
 - The LDAP account in .env needs write permission in the directory, and passwords can only be set over LDAPS or StartTLS (LDAP_SSL / LDAP_TLS).
 - Listings are cached for `AD_CACHE_TTL` seconds (default 300, 0 turns it off). Changes made in the panel are visible immediately; changes made elsewhere after the cache expires or with the Refresh button.
+
+## DNS
+- Manages the zones stored in Active Directory over LDAP, so it works with Windows and Samba domain controllers. Changes need the `super_admin` role, others can browse with `View:Dns` (created by `php artisan shield:generate --all`).
+- The LDAP account needs write permission on the zones (Domain Admins or DnsAdmins).
+- Windows DNS servers read changes from the directory every 3 minutes by default. Samba uses them at once.
+- Settings of the DNS servers themselves (forwarders, root hints, scavenging schedule, DNSSEC signing) are not stored in the zones and cannot be changed here. Conditional forwarders, secondary and stub zones are listed and can be deleted.
 
 ## Dashboard charts
 - New objects, last logon, account status, password age, operating systems and largest groups, read from the directory and cached (see `AD_CACHE_TTL`).

@@ -681,6 +681,7 @@ class ActiveDirectory
         }
 
         $hint = match ($error->getErrorCode()) {
+            16 => 'The object was changed in the meantime. Refresh the list and try again.',
             19, 53 => 'The directory refused the change. A password may not meet the domain policy, or the value is not allowed.',
             50 => 'The LDAP account has no permission for this operation, or the object is protected from accidental deletion.',
             66 => 'The object is not empty.',
