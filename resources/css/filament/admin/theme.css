@@ -2,3 +2,8 @@
 
 @source '../../../../app/Filament';
 @source '../../../../resources/views/filament';
+
+/* Charts with a maximum height have no height of their own. */
+.fi-wi-chart .fi-wi-chart-canvas-ctn-no-aspect-ratio {
+    height: 260px;
+}

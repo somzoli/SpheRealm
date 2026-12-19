@@ -44,6 +44,10 @@
 - Changes need the `super_admin` role. Others can browse with the view permissions; for the AD Browser grant `View:AdBrowser` (created by `php artisan shield:generate --all`).
 - The LDAP account in .env needs write permission in the directory, and passwords can only be set over LDAPS or StartTLS (LDAP_SSL / LDAP_TLS).
 
+## Dashboard charts
+- New objects, last logon, account status, password age, operating systems and largest groups, read from the directory and cached for a minute.
+- Every chart has its own permission (for example `View:AdAccountStatus`). After an update create the new ones: php artisan shield:generate --all --option=permissions --panel=admin
+
 ## Remote access
 The browser talks to a small gateway (`gateway/server.js`), which uses Apache Guacamole's guacd for SSH, RDP and VNC.
 - Set `REMOTE_GATEWAY_KEY` in .env: openssl rand -hex 32

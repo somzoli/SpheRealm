@@ -242,6 +242,17 @@ class ActiveDirectory
             ->all();
     }
 
+    /** Series of the dashboard charts, see AdStatistics. */
+    public function statistics(): array
+    {
+        return $this->cached('statistics', fn () => AdStatistics::summarize(
+            ...array_map(
+                fn (string $model) => collect($model::query()->select(AdStatistics::ATTRIBUTES)->paginate()),
+                [User::class, Computer::class, Group::class],
+            )
+        ));
+    }
+
     public function summary(Model $entry): array
     {
         $type = self::type($entry);
