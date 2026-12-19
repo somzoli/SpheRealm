@@ -1,16 +1,14 @@
 <?php
 
 namespace App\Models;
-use App\Models;
 use LdapRecord\Models\ActiveDirectory\Group;
-use LdapRecord\Models\ActiveDirectory\User;
 
 //use LdapRecord\Models\Model;
 use Illuminate\Database\Eloquent\Model;
 
 class AdGroups extends Model
 {
-    use \Sushi\Sushi;
+    use \Sushi\Sushi, Concerns\MirrorsDirectory;
 
     public static array $objectClasses = [
         'top',
@@ -20,21 +18,30 @@ class AdGroups extends Model
     ];
 
     protected $schema = [
+        'id' => 'string',
         'name' => 'string',
         'mail' => 'string',
-        'proxyaddresses' => 'string',
         'description' => 'string',
-        'distinguishedname' => 'string'
+        'proxyaddresses' => 'string',
+        'distinguishedname' => 'string',
+        'whencreated' => 'string',
+        'whenchanged' => 'string',
+        'member' => 'string',
+        'gidnumber' => 'string',
+        'iscriticalsystemobject' => 'string',
+        'objectcategory' => 'string',
+        'objectclass' => 'string',
+        'samaccountname' => 'string',
     ];
 
     public function getRows()
     {
         ini_set('memory_limit', '1024M');
 		ini_set('max_execution_time', '3000');
-		$setting = env('LDAP_BASE_DN');
-        $groups = Group::in($setting)->recursive()->get()->sortBy('name');
+        $groups = Group::query()->paginate()->sortBy('name');
         foreach ($groups as $group) {
             $groupdata[] = [
+                'id' => $group->getConvertedGuid(),
                 'name' => $group->getFirstAttribute('name'),
                 'mail' => $group->getFirstAttribute('mail'),
                 'description' => $group->getFirstAttribute('description'),
@@ -52,45 +59,5 @@ class AdGroups extends Model
             ];
         }
         return !empty($groupdata) ? $groupdata : [];
-    }
-
-    public static function allGroups($data = null)
-    {
-        $setting = env('LDAP_BASE_DN');
-        $until = new \DateTime('+2 hours');
-        $groups = Group::in($setting)->cache($until)->recursive()->get()->sortBy('name');
-        foreach ($groups as $group) {
-            $result[$group->getFirstAttribute('distinguishedname')] = 
-                $group->getFirstAttribute('distinguishedname');
-        }
-        return !empty($result) ? $result : [];
-    }
-
-    public static function createGroup($data)
-    {
-        Group::where('cn', '=', $data['name'])->exists() ? throw new Exception('Group exists.') : null;
-        !empty($data['organizational_unit']) ? $setting =  $data['organizational_unit'] : $setting = env('LDAP_BASE_DN');
-        $group = (new Group)->inside($setting);
-        $group->cn = $data['name'];
-        $group->description = $data['description'];
-        $group->mail = $data['email'];
-        try {
-            $group->save();
-            if (!empty($data['users'])) {
-                foreach ($data['users'] as $user) {
-                    $usr = User::findOrFail($user);
-                    $group->members()->attach($usr);
-                }
-            }
-        } catch (\LdapRecord\LdapRecordException $e) {
-            return 'Failed to create Group.'.$e;
-        }
-    }
-
-    public function members(): HasMany
-    {
-        return $this->hasMany([
-            Group::class, User::class, Contact::class
-        ], 'memberof')->using($this, 'member');
     }
 }

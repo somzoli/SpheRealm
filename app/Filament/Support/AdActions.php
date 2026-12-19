@@ -1,0 +1,465 @@
+<?php
+
+namespace App\Filament\Support;
+
+use App\Services\ActiveDirectory;
+use Closure;
+use Filament\Actions\MountableAction;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Grid;
+use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Section;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Tabs;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rules\In;
+use LdapRecord\Models\ActiveDirectory\Entry;
+use Throwable;
+
+/**
+ * Active Directory operations as Filament actions.
+ *
+ * The tables and the AD Browser need different action classes, but offer the same
+ * operations. The object is the table record, or the `guid` action argument.
+ */
+class AdActions
+{
+    /** @param  class-string<MountableAction>  $class */
+    public function __construct(private string $class) {}
+
+    public static function canManage(): bool
+    {
+        return (bool) auth()->user()?->hasRole('super_admin');
+    }
+
+    private static function ad(): ActiveDirectory
+    {
+        return app(ActiveDirectory::class);
+    }
+
+    // ---------------------------------------------------------------- Create
+
+    public function createUser(): MountableAction
+    {
+        return $this->make('createUser', 'New user', 'heroicon-o-user-plus', 'primary')
+            ->modalWidth('4xl')
+            ->fillForm(fn (array $arguments) => ['container' => self::container($arguments), 'must_change_password' => true])
+            ->form([
+                Section::make([
+                    TextInput::make('first_name')->maxLength(64),
+                    TextInput::make('last_name')->maxLength(64),
+                    TextInput::make('name')->label('Full name')->required()->maxLength(64),
+                    self::accountName()->label('Username'),
+                    TextInput::make('email')->email()->maxLength(255),
+                    TextInput::make('description')->maxLength(255),
+                    ...self::passwordFields(),
+                    self::containerSelect(),
+                    self::objectSelect('groups', ['group']),
+                ])->columns(2),
+                Section::make([
+                    Checkbox::make('must_change_password')->label('User must change password at next logon'),
+                    Checkbox::make('password_never_expires'),
+                    Checkbox::make('disabled')->label('Account is disabled'),
+                ])->columns(3),
+            ])
+            ->action($this->run('User created', fn (array $data) => self::ad()->createUser($data)));
+    }
+
+    public function createGroup(): MountableAction
+    {
+        return $this->make('createGroup', 'New group', 'heroicon-o-user-group', 'primary')
+            ->modalWidth('3xl')
+            ->fillForm(fn (array $arguments) => ['container' => self::container($arguments), 'scope' => 'global', 'security' => true])
+            ->form([
+                Section::make([
+                    TextInput::make('name')->required()->maxLength(64),
+                    TextInput::make('email')->email()->maxLength(255),
+                    TextInput::make('description')->maxLength(255)->columnSpanFull(),
+                    ...self::groupTypeFields(),
+                    self::containerSelect(),
+                    self::objectSelect('members', ['user', 'group', 'computer']),
+                ])->columns(2),
+            ])
+            ->action($this->run('Group created', fn (array $data) => self::ad()->createGroup($data)));
+    }
+
+    public function createOu(): MountableAction
+    {
+        return $this->make('createOu', 'New organizational unit', 'heroicon-o-folder-plus', 'primary')
+            ->modalWidth('xl')
+            ->fillForm(fn (array $arguments) => ['container' => self::container($arguments)])
+            ->form([
+                TextInput::make('name')->required()->maxLength(64),
+                TextInput::make('description')->maxLength(255),
+                self::containerSelect(),
+            ])
+            ->action($this->run('Organizational unit created', fn (array $data) => self::ad()->createOu($data)));
+    }
+
+    public function createComputer(): MountableAction
+    {
+        return $this->make('createComputer', 'New computer', 'heroicon-o-computer-desktop', 'primary')
+            ->modalWidth('xl')
+            ->fillForm(fn (array $arguments) => ['container' => self::container($arguments)])
+            ->form([
+                TextInput::make('name')->required()->maxLength(15)->regex('/^[A-Za-z0-9-]+$/'),
+                TextInput::make('description')->maxLength(255),
+                self::containerSelect(),
+            ])
+            ->action($this->run('Computer created', fn (array $data) => self::ad()->createComputer($data)));
+    }
+
+    // ------------------------------------------------------------------ Edit
+
+    public function editUser(): MountableAction
+    {
+        return $this->make('editUser', 'Edit', 'heroicon-o-pencil-square')
+            ->modalHeading('Edit user')
+            ->modalWidth('4xl')
+            ->fillForm(fn (array $arguments, $record) => self::ad()->userFormData(self::guid($arguments, $record)))
+            ->form([
+                Tabs::make('user')->tabs([
+                    Tabs\Tab::make('General')->columns(2)->schema([
+                        TextInput::make('first_name')->maxLength(64),
+                        TextInput::make('last_name')->maxLength(64),
+                        TextInput::make('display_name')->maxLength(256),
+                        TextInput::make('email')->email()->maxLength(255),
+                        TextInput::make('phone')->maxLength(64),
+                        TextInput::make('mobile')->maxLength(64),
+                        TextInput::make('description')->maxLength(1024)->columnSpanFull(),
+                    ]),
+                    Tabs\Tab::make('Account')->columns(2)->schema([
+                        self::accountName()->label('Username'),
+                        TextInput::make('upn')->label('User principal name')->maxLength(1024),
+                        DatePicker::make('expires_at')->label('Account expires at the end of')->helperText('Empty: never expires'),
+                        Grid::make(1)->columnSpan(1)->schema([
+                            Checkbox::make('must_change_password')->label('User must change password at next logon'),
+                            Checkbox::make('password_never_expires'),
+                            Checkbox::make('disabled')->label('Account is disabled'),
+                        ]),
+                    ]),
+                    Tabs\Tab::make('Organization')->columns(2)->schema([
+                        TextInput::make('title')->label('Job title')->maxLength(128),
+                        TextInput::make('department')->maxLength(64),
+                        TextInput::make('company')->maxLength(64),
+                        TextInput::make('office')->maxLength(128),
+                    ]),
+                    Tabs\Tab::make('Profile')->columns(2)->schema([
+                        TextInput::make('profile_path')->maxLength(255),
+                        TextInput::make('script_path')->label('Logon script')->maxLength(255),
+                        TextInput::make('home_directory')->maxLength(255),
+                    ]),
+                    Tabs\Tab::make('Unix')->columns(2)->schema([
+                        TextInput::make('uid_number')->label('UID')->integer()->minValue(0),
+                        TextInput::make('gid_number')->label('GID')->integer()->minValue(0),
+                        TextInput::make('login_shell')->maxLength(255),
+                        TextInput::make('unix_home')->label('Home directory')->maxLength(255),
+                    ]),
+                ]),
+            ])
+            ->action($this->run('User updated', fn (array $data, string $guid) => self::ad()->updateUser($guid, $data)));
+    }
+
+    public function editGroup(): MountableAction
+    {
+        return $this->make('editGroup', 'Edit', 'heroicon-o-pencil-square')
+            ->modalHeading('Edit group')
+            ->modalWidth('2xl')
+            ->fillForm(fn (array $arguments, $record) => self::ad()->groupFormData(self::guid($arguments, $record)))
+            ->form([
+                Grid::make(2)->schema([
+                    TextInput::make('username')->label('Account name')->required()->maxLength(256),
+                    TextInput::make('email')->email()->maxLength(255),
+                    TextInput::make('description')->maxLength(1024)->columnSpanFull(),
+                    ...self::groupTypeFields(),
+                ]),
+            ])
+            ->action($this->run('Group updated', fn (array $data, string $guid) => self::ad()->updateGroup($guid, $data)));
+    }
+
+    public function editDescription(): MountableAction
+    {
+        return $this->make('editDescription', 'Edit', 'heroicon-o-pencil-square')
+            ->modalWidth('xl')
+            ->fillForm(fn (array $arguments, $record) => [
+                'description' => self::ad()->find(self::guid($arguments, $record))->getFirstAttribute('description'),
+            ])
+            ->form([TextInput::make('description')->maxLength(1024)])
+            ->action($this->run('Object updated', fn (array $data, string $guid) => self::ad()->updateAttributes($guid, $data)));
+    }
+
+    public function editComputer(): MountableAction
+    {
+        return $this->make('editComputer', 'Edit', 'heroicon-o-pencil-square')
+            ->modalHeading('Edit computer')
+            ->modalWidth('xl')
+            ->fillForm(function (array $arguments, $record) {
+                $computer = self::ad()->computer(self::guid($arguments, $record));
+
+                return [
+                    'description' => $computer->getFirstAttribute('description'),
+                    'location' => $computer->getFirstAttribute('location'),
+                ];
+            })
+            ->form([
+                TextInput::make('description')->maxLength(1024),
+                TextInput::make('location')->maxLength(1024),
+            ])
+            ->action($this->run('Computer updated', fn (array $data, string $guid) => self::ad()->updateAttributes($guid, $data)));
+    }
+
+    public function rename(): MountableAction
+    {
+        return $this->make('rename', 'Rename', 'heroicon-o-tag')
+            ->modalWidth('xl')
+            ->fillForm(fn (array $arguments, $record) => [
+                'name' => self::ad()->find(self::guid($arguments, $record))->getFirstAttribute('name'),
+            ])
+            ->form([
+                TextInput::make('name')->required()->maxLength(64)
+                    ->helperText('Changes the name of the object in the directory. The account name stays the same.'),
+            ])
+            ->action($this->run('Object renamed', fn (array $data, string $guid) => self::ad()->rename($guid, $data['name'])));
+    }
+
+    public function move(): MountableAction
+    {
+        return $this->make('move', 'Move', 'heroicon-o-arrow-right-circle')
+            ->modalWidth('2xl')
+            ->form(fn (array $arguments, $record) => [
+                self::currentDn(self::guid($arguments, $record)),
+                self::containerSelect('Move to')->required(),
+            ])
+            ->action($this->run('Object moved', fn (array $data, string $guid) => self::ad()->move($guid, $data['container'])));
+    }
+
+    // --------------------------------------------------------------- Members
+
+    public function members(): MountableAction
+    {
+        return $this->make('members', 'Members', 'heroicon-o-users')
+            ->modalWidth('2xl')
+            ->form(fn (array $arguments, $record) => [
+                self::objectSelect('add', ['user', 'group', 'computer'])->label('Add members'),
+                self::currentSelect('remove', fn () => self::ad()->memberOptions(self::guid($arguments, $record)))->label('Remove current members'),
+            ])
+            ->action($this->run('Members updated', function (array $data, string $guid) {
+                self::ad()->addMembers($guid, $data['add'] ?? []);
+                self::ad()->removeMembers($guid, $data['remove'] ?? []);
+            }));
+    }
+
+    public function groups(): MountableAction
+    {
+        return $this->make('groups', 'Groups', 'heroicon-o-user-group')
+            ->modalHeading('Group membership')
+            ->modalWidth('2xl')
+            ->form(fn (array $arguments, $record) => [
+                self::objectSelect('add', ['group'])->label('Add to groups'),
+                self::currentSelect('remove', fn () => self::ad()->groupOptions(self::guid($arguments, $record)))->label('Remove from current groups')
+                    ->helperText('The primary group is not listed.'),
+            ])
+            ->action($this->run('Group membership updated', function (array $data, string $guid) {
+                self::ad()->addToGroups($guid, $data['add'] ?? []);
+                self::ad()->removeFromGroups($guid, $data['remove'] ?? []);
+            }));
+    }
+
+    // --------------------------------------------------------------- Account
+
+    public function resetPassword(): MountableAction
+    {
+        return $this->make('resetPassword', 'Reset password', 'heroicon-o-key', 'warning')
+            ->modalWidth('xl')
+            ->form(fn (array $arguments, $record) => [
+                self::currentDn(self::guid($arguments, $record)),
+                ...self::passwordFields(),
+                Checkbox::make('must_change')->label('User must change password at next logon'),
+                Checkbox::make('unlock')->label('Unlock the account')->default(true),
+            ])
+            ->action($this->run('Password updated', fn (array $data, string $guid) => self::ad()
+                ->resetPassword($guid, $data['password'], (bool) $data['must_change'], (bool) $data['unlock'])));
+    }
+
+    public function unlock(): MountableAction
+    {
+        return $this->confirm('unlock', 'Unlock', 'heroicon-o-lock-open', 'warning')
+            ->action($this->run('Account unlocked', fn (array $data, string $guid) => self::ad()->unlock($guid)));
+    }
+
+    public function enable(): MountableAction
+    {
+        return $this->confirm('enable', 'Enable', 'heroicon-o-check-circle', 'success')
+            ->action($this->run('Account enabled', fn (array $data, string $guid) => self::ad()->setEnabled($guid, true)));
+    }
+
+    public function disable(): MountableAction
+    {
+        return $this->confirm('disable', 'Disable', 'heroicon-o-no-symbol', 'warning')
+            ->action($this->run('Account disabled', fn (array $data, string $guid) => self::ad()->setEnabled($guid, false)));
+    }
+
+    public function resetComputer(): MountableAction
+    {
+        return $this->confirm('resetComputer', 'Reset account', 'heroicon-o-arrow-path', 'warning')
+            ->modalDescription('The computer loses its connection to the domain and has to be joined again.')
+            ->action($this->run('Computer account reset', fn (array $data, string $guid) => self::ad()->resetComputer($guid)));
+    }
+
+    public function delete(): MountableAction
+    {
+        return $this->make('delete', 'Delete', 'heroicon-o-trash', 'danger')
+            ->modalWidth('xl')
+            ->modalDescription('The object is removed from Active Directory. This cannot be undone here.')
+            ->modalSubmitActionLabel('Delete')
+            ->form(function (array $arguments, $record) {
+                $guid = self::guid($arguments, $record);
+                if (! self::ad()->hasChildren($guid)) {
+                    return [self::currentDn($guid)];
+                }
+                $name = (string) self::ad()->find($guid)->getFirstAttribute('name');
+
+                return [
+                    self::currentDn($guid),
+                    TextInput::make('confirmation')
+                        ->label('The object is not empty: everything in it will be deleted too. Type its name to confirm')
+                        ->placeholder($name)
+                        ->required()
+                        ->rule(new In([$name]))
+                        ->validationMessages(['in' => 'The name does not match.']),
+                ];
+            })
+            ->action($this->run('Object deleted', fn (array $data, string $guid) => self::ad()
+                ->delete($guid, recursive: filled($data['confirmation'] ?? null))));
+    }
+
+    public function details(): MountableAction
+    {
+        return $this->class::make('details')
+            ->label('Attributes')
+            ->icon('heroicon-o-document-magnifying-glass')
+            ->color('gray')
+            ->slideOver()
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Close')
+            ->modalContent(fn (array $arguments, $record) => view('filament.ad.attributes', [
+                'attributes' => self::ad()->details(self::guid($arguments, $record)),
+            ]));
+    }
+
+    // --------------------------------------------------------------- Helpers
+
+    private function make(string $name, string $label, string $icon, string $color = 'gray'): MountableAction
+    {
+        return $this->class::make($name)
+            ->label($label)
+            ->icon($icon)
+            ->modalIcon($icon)
+            ->color($color)
+            ->visible(fn () => self::canManage());
+    }
+
+    private function confirm(string $name, string $label, string $icon, string $color): MountableAction
+    {
+        return $this->make($name, $label, $icon, $color)
+            ->requiresConfirmation()
+            ->modalDescription(fn (array $arguments, $record) => self::ad()->find(self::guid($arguments, $record))->getDn());
+    }
+
+    /** Wrap an operation: authorize, log, report the result and keep the form open if it failed. */
+    private function run(string $success, Closure $operation): Closure
+    {
+        return function ($action, $livewire, array $arguments, array $data, $record = null) use ($success, $operation) {
+            abort_unless(self::canManage(), 403);
+            $guid = $record?->getKey() ?? $arguments['guid'] ?? '';
+
+            try {
+                $operation($data, $guid);
+            } catch (Throwable $e) {
+                report($e);
+                Notification::make()->title('Operation failed')->body(e(ActiveDirectory::explain($e)))
+                    ->danger()->persistent()->send();
+                $action->halt();
+            }
+
+            Log::info("AD: $success", ['by' => auth()->user()->name, 'object' => $guid ?: ($data['name'] ?? null)]);
+            Notification::make()->title($success)->success()->send();
+
+            if ($action instanceof \Filament\Tables\Actions\Action) {
+                $action->getTable()->getModel()::refreshRows();
+                $livewire->flushCachedTableRecords();
+            }
+        };
+    }
+
+    private static function guid(array $arguments, $record): string
+    {
+        return $record?->getKey() ?? $arguments['guid'] ?? abort(404);
+    }
+
+    /** DN of the container an object is created in, when started from the browser. */
+    private static function container(array $arguments): ?string
+    {
+        return isset($arguments['guid']) ? self::ad()->find($arguments['guid'])->getDn() : null;
+    }
+
+    private static function currentDn(string $guid): Placeholder
+    {
+        return Placeholder::make('object')->content(fn () => self::ad()->find($guid)->getDn());
+    }
+
+    private static function accountName(): TextInput
+    {
+        return TextInput::make('username')->required()->maxLength(20)
+            ->regex('/^[^"\/\\\\\[\]:;|=,+*?<>@\s]+$/')
+            ->validationMessages(['regex' => 'The username contains characters Active Directory does not allow.']);
+    }
+
+    private static function passwordFields(): array
+    {
+        return [
+            TextInput::make('password')->password()->revealable()->required()->maxLength(127)
+                ->autocomplete('new-password')->confirmed(),
+            TextInput::make('password_confirmation')->label('Confirm password')->password()->revealable()
+                ->required()->autocomplete('new-password')->dehydrated(false),
+        ];
+    }
+
+    private static function groupTypeFields(): array
+    {
+        return [
+            Select::make('scope')->required()->selectablePlaceholder(false)->options([
+                'global' => 'Global',
+                'domain_local' => 'Domain local',
+                'universal' => 'Universal',
+            ]),
+            Toggle::make('security')->label('Security group')->helperText('Off: distribution group')->inline(false),
+        ];
+    }
+
+    private static function containerSelect(string $label = 'Container'): Select
+    {
+        return Select::make('container')->label($label)->searchable()->native(false)
+            ->options(fn () => self::ad()->containerOptions())
+            ->helperText($label === 'Container' ? 'Empty: the root of the domain' : null);
+    }
+
+    /** Multi select that searches the directory while typing. */
+    private static function objectSelect(string $name, array $types): Select
+    {
+        return Select::make($name)->multiple()->searchable()
+            ->searchPrompt('Type to search the directory')
+            ->getSearchResultsUsing(fn (string $search) => self::ad()->options($search, $types))
+            ->getOptionLabelsUsing(fn (array $values) => collect($values)
+                ->mapWithKeys(fn (string $dn) => [$dn => ActiveDirectory::label(Entry::findOrFail($dn))])->all());
+    }
+
+    private static function currentSelect(string $name, Closure $options): Select
+    {
+        return Select::make($name)->multiple()->searchable()->options($options);
+    }
+}

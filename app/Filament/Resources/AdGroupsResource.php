@@ -2,26 +2,17 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Support\AdActions;
 use App\Filament\Resources\AdGroupsResource\Pages;
-use App\Filament\Resources\AdGroupsResource\RelationManagers;
 use App\Models\AdGroups;
-use App\Models\AdUsers;
-use App\Models\AdOrganizationalUnits;
-use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 //use Illuminate\Database\Eloquent\Builder;
-use LdapRecord\Query\Model\Builder;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Filament\Infolists\Infolist;
 use Filament\Infolists;
 use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\Tabs;
-use Filament\Forms\Components\Section as FormSection;
-use Filament\Forms\Components\Split;
-use Filament\Notifications\Notification;
 
 class AdGroupsResource extends Resource
 {
@@ -72,6 +63,8 @@ class AdGroupsResource extends Resource
 
     public static function table(Table $table): Table
     {
+        $ad = new AdActions(Tables\Actions\Action::class);
+
         return $table
             ->columns([
                 Tables\Columns\TextColumn::make('name')
@@ -109,59 +102,19 @@ class AdGroupsResource extends Resource
                 //
             ])
             ->headerActions([
-                Tables\Actions\Action::make('Create Group')
-                ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
-                ->icon('heroicon-o-plus')
-                ->modalIcon('heroicon-o-plus')
-                ->form([
-                    FormSection::make([
-                        Forms\Components\TextInput::make('name')
-                        ->maxLength(50)
-                        ->required(),
-                        Forms\Components\TextInput::make('description')
-                        ->maxLength(255),
-                        Forms\Components\TextInput::make('email')
-                        ->maxLength(255),
-                    ])->columns(2),
-                    FormSection::make([
-                        Forms\Components\Select::make('users')
-                        ->options(AdUsers::allUsers())
-                        ->multiple()
-                        ->preload()
-                        ->searchable(),
-                        Forms\Components\Select::make('organizational_unit')
-                        ->options(AdOrganizationalUnits::allOus())
-                        ->preload()
-                        ->searchable()
-                    ])->columns(2),
-                ])->action(function ($data) {
-                    try {
-                        AdGroups::createGroup($data);
-                        Notification::make()
-                            ->title('Created')
-                            ->icon('heroicon-m-check-circle')
-                            ->success()
-                            ->send();
-                    } catch (\Throwable $e) {
-                        Notification::make()
-                            ->title('Create Process Failed')
-                            ->icon('heroicon-o-exclamation-triangle')
-                            ->body($e->getMessage())
-                            ->persistent()
-                            ->danger()
-                            ->send();
-                    }
-                    
-                }),
+                $ad->createGroup(),
             ])
             ->actions([
-                //Tables\Actions\EditAction::make(),
                 Tables\Actions\ViewAction::make(),
-            ])
-            ->bulkActions([
-                /*Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
-                ]),*/
+                Tables\Actions\ActionGroup::make([
+                    $ad->editGroup(),
+                    $ad->members(),
+                    $ad->groups(),
+                    $ad->rename(),
+                    $ad->move(),
+                    $ad->details(),
+                    $ad->delete(),
+                ]),
             ]);
     }
 

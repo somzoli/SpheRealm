@@ -27,7 +27,7 @@ class Stats extends BaseWidget
             Stat::make('Number Of AD groups', $adgroups),
             Stat::make('Number Of AD users', $adusers),
             Stat::make('Number Of AD Organizational Units', $adous),
-            Stat::make('Number Of AD Computers', $adous),
+            Stat::make('Number Of AD Computers', $computers),
             Stat::make('Number Of SSH keys', $sshkeys),
         ];
     }

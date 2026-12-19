@@ -2,18 +2,12 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Support\AdActions;
 use App\Filament\Resources\AdUsersResource\Pages;
-use App\Filament\Resources\AdUsersResource\RelationManagers;
 use App\Models\AdUsers;
-use App\Models\AdGroups;
-use App\Models\AdOrganizationalUnits;
-use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
 use LdapRecord\Models\ActiveDirectory\User;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Filters;
@@ -21,9 +15,6 @@ use Filament\Infolists;
 use Filament\Infolists\Infolist;
 use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\Tabs;
-use Filament\Notifications\Notification;
-use Filament\Forms\Components\Section as FormSection;
-use Filament\Forms\Components\Split;
 
 class AdUsersResource extends Resource
 {
@@ -82,43 +73,10 @@ class AdUsersResource extends Resource
             ]);
     }
 
-    public static function  form(Form $form): Form
-    {
-        return $form
-            ->schema([
-                FormSection::make([
-                    Forms\Components\TextInput::make('samaccountname')
-                    ->label('Username')
-                    ->maxLength(50),
-                    Forms\Components\TextInput::make('name')
-                    ->maxLength(50),
-                    Forms\Components\TextInput::make('mail')
-                    ->label('Email')
-                    ->maxLength(255)
-                    ->email(),
-                    Forms\Components\TextInput::make('description')
-                    ->maxLength(255),
-                    Forms\Components\TextInput::make('password')
-                        ->required()
-                        ->maxLength(255)
-                        ->password(),
-                ])->columns(2),
-                FormSection::make([
-                    Forms\Components\Select::make('groups')
-                    ->options(AdGroups::allGroups())
-                    ->multiple()
-                    ->preload()
-                    ->searchable(),
-                    Forms\Components\Select::make('organizational_unit')
-                    ->options(AdOrganizationalUnits::allOus())
-                    ->preload()
-                    ->searchable()
-                ])->columns(2),
-            ]);
-    }
-
     public static function table(Table $table): Table
     {
+        $ad = new AdActions(Tables\Actions\Action::class);
+
         return $table
             ->recordClasses(fn ($record) => match ($record->active) {
                 'False' => 'opacity-60 border-l-2 !border-l-orange-600 !dark:border-l-orange-300',
@@ -135,6 +93,10 @@ class AdUsersResource extends Resource
                 ->badge(),
                 Tables\Columns\TextColumn::make('active')
                 ->searchable()
+                ->sortable(),
+                Tables\Columns\IconColumn::make('locked')
+                ->icon(fn ($state) => $state === 'True' ? 'heroicon-s-lock-closed' : null)
+                ->color('danger')
                 ->sortable(),
                 Tables\Columns\TextColumn::make('name')
                 ->searchable()
@@ -172,106 +134,30 @@ class AdUsersResource extends Resource
                     'False' => 'Disabled',
                 ])->attribute('active')
                 ->label('Active Status'),
+                Filters\SelectFilter::make('locked')
+                ->options([
+                    'True' => 'Locked',
+                    'False' => 'Not locked',
+                ])->attribute('locked')
+                ->label('Lock Status'),
             ])
             ->headerActions([
-                Tables\Actions\Action::make('Create')
-                ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
-                ->icon('heroicon-o-user-plus')
-                ->modalIcon('heroicon-o-user-plus')
-                ->form([
-                    FormSection::make([
-                        Forms\Components\TextInput::make('username')
-                        ->maxLength(50)
-                        ->required(),
-                        Forms\Components\TextInput::make('name')
-                        ->maxLength(50)
-                        ->required(),
-                        Forms\Components\TextInput::make('email')
-                        ->maxLength(255)
-                        ->email()
-                        ->required(),
-                        Forms\Components\TextInput::make('description')
-                        ->maxLength(255),
-                        Forms\Components\TextInput::make('password')
-                        ->required()
-                        ->maxLength(255)
-                        ->password(),
-                    ])->columns(2),
-                    FormSection::make([
-                        Forms\Components\Select::make('groups')
-                        ->options(AdGroups::allGroups())
-                        ->multiple()
-                        ->required()
-                        ->preload()
-                        ->searchable(),
-                        Forms\Components\Select::make('organizational_unit')
-                        ->options(AdOrganizationalUnits::allOus())
-                        ->required()
-                        ->preload()
-                        ->searchable()
-                    ])->columns(2),
-                ])->action(function ($data) {
-                    try {
-                        AdUsers::createUser($data);
-                        Notification::make()
-                            ->title('Created')
-                            ->icon('heroicon-m-check-circle')
-                            ->success()
-                            ->send();
-                    } catch (\Throwable $e) {
-                        Notification::make()
-                            ->title('Create Process Failed')
-                            ->icon('heroicon-o-exclamation-triangle')
-                            ->body($e->getMessage())
-                            ->persistent()
-                            ->danger()
-                            ->send();
-                    }
-                    
-                }),
+                $ad->createUser(),
             ])
             ->actions([
-                /*Tables\Actions\EditAction::make()
-                ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
-                ->icon('heroicon-o-pencil')
-                ->modalIcon('heroicon-o-pencil-square'),*/ 
                 Tables\Actions\ViewAction::make(),
-                Tables\Actions\Action::make('ResetPasswd')
-                ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
-                ->icon('heroicon-o-key')
-                ->modalIcon('heroicon-o-key')
-                ->color('warning')
-                ->form([
-                    FormSection::make([
-                        Forms\Components\TextInput::make('password')
-                        ->required()
-                        ->maxLength(255)
-                        ->password(),
-                    ])->columns(1),
-                ])->action(function (AdUsers $admodel,$data) {
-                    try {
-                        AdUsers::resetPassword($admodel,$data);
-                        Notification::make()
-                            ->title('Password Updated')
-                            ->icon('heroicon-m-check-circle')
-                            ->success()
-                            ->send();
-                    } catch (\Throwable $e) {
-                        Notification::make()
-                            ->title('Process Failed')
-                            ->icon('heroicon-o-exclamation-triangle')
-                            ->body($e->getMessage())
-                            ->persistent()
-                            ->danger()
-                            ->send();
-                    }
-                    
-                }),
-            ])
-            ->bulkActions([
-                /*Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
-                ]),*/
+                Tables\Actions\ActionGroup::make([
+                    $ad->editUser(),
+                    $ad->resetPassword(),
+                    $ad->unlock()->visible(fn ($record) => AdActions::canManage() && $record->locked === 'True'),
+                    $ad->enable()->visible(fn ($record) => AdActions::canManage() && $record->active === 'False'),
+                    $ad->disable()->visible(fn ($record) => AdActions::canManage() && $record->active === 'True'),
+                    $ad->groups(),
+                    $ad->rename(),
+                    $ad->move(),
+                    $ad->details(),
+                    $ad->delete(),
+                ]),
             ]);
     }
 

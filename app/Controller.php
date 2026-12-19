@@ -2,9 +2,11 @@
 
 namespace App;
 use App\Models;
+use App\Services\ActiveDirectory;
+use App\Services\RemoteAccess;
 use Exception;
+use LdapRecord\Models\ActiveDirectory\Computer;
 use LdapRecord\Models\ActiveDirectory\Group;
-use Spatie\Dns\Dns;
 
 class Controller
 {
@@ -52,45 +54,54 @@ class Controller
 		// Set php limits for large datas
 		ini_set('memory_limit', '256M');
 		ini_set('max_execution_time', '300');
-		$servers = Models\Settings::where('option', 'ldap_servers')->first();
-		$dns = Models\Settings::where('option', 'dns_server')->first();
-		(empty($servers->value)) ? throw new Exception('Ldap server option missing!') : null;
-		(empty($dns->value)) ? throw new Exception('DNS server option missing!') : null;
-		$members = (! empty(Group::find($servers->value))) ? Group::find($servers->value)->members()->get() : throw new Exception('Ldap server option wrong!');
-		$servers =  Models\Client::get();
+		$group = Models\Settings::where('option', 'ldap_servers')->value('value');
+		// Without a computers group every computer joined to the domain is imported
+		if (empty($group)) {
+			$members = Computer::query()->paginate();
+		} else {
+			$group = Group::find($group) ?? throw new Exception('Ldap server option wrong!');
+			$members = $group->members()->recursive()->get()->filter(fn ($member) => ActiveDirectory::type($member) === 'computer');
+		}
+		$remote = app(RemoteAccess::class);
+		$result = ['imported' => 0, 'unresolved' => []];
 		// Store & associate ip
 		foreach ($members as $member) {
-			$name = (!empty($member->name[0])) ? $member->name[0] : 'Unknown';
-			$full_dns = (!empty($member->dnshostname[0])) ? $member->dnshostname[0] : 'Unknown';
-			$type_def = (!empty($member->operatingsystem[0])) ? strtolower($member->operatingsystem[0]) : 'Unknown';
-			$description = (!empty($member->distinguishedname[0])) ? $member->distinguishedname[0] : 'Unknown';		
-			$ip = (new Dns)->useNameserver($dns->value)->getRecords($full_dns, 'A')[0]->ip();
-			if (str_contains($type_def, 'windows')) {
-				$type = 'windows';
-				$port = '3389';
-			} elseif (str_contains($type_def, 'linux')) {
-				$type = 'linux';
-				$port = '22';
-			} else {
-				$type = 'Unknown';
-				$port = 'Unknown';
+			$name = $member->getFirstAttribute('name');
+			$hostname = $member->getFirstAttribute('dnshostname');
+			$ip = $hostname ? $remote->resolve($hostname) : null;
+			$type = self::clientType($member->getFirstAttribute('operatingsystem'));
+			// Clients imported before the guid was stored are recognized by name
+			$client = Models\Client::where('guid', $member->getConvertedGuid())->first()
+				?? Models\Client::whereNull('guid')->where('name', $name)->first()
+				?? new Models\Client;
+			$client->fill([
+				'guid' => $member->getConvertedGuid(),
+				'name' => $name,
+				'hostname' => $hostname,
+				'description' => $member->getFirstAttribute('distinguishedname'),
+				// Keep what was set by hand when the directory does not know better
+				'ip' => $ip ?? $client->ip,
+				'type' => $type ?? $client->type ?? 'Unknown',
+			])->save();
+			$result['imported']++;
+			if (empty($client->ip)) {
+				$result['unresolved'][] = $name;
 			}
-			$server = Models\Client::updateOrCreate(
-				[
-					'name' => $name,
-					'ip' => $ip,
-					'type' => $type,
-					'description' => $description,
-					//'port' => $port,
-				],
-				[
-					'name' => $name,
-					'ip' => $ip,
-					'type' => $type,
-					'description' => $description,
-					//'port' => $port,
-				]
-			);
 		}
+
+		return $result;
+	}
+
+	/** Client type from the operatingSystem attribute of a computer. */
+	public static function clientType(?string $os): ?string
+	{
+		$os = strtolower((string) $os);
+
+		return match (true) {
+			str_contains($os, 'windows') => 'windows',
+			(bool) preg_match('/mac ?os|os x|darwin/', $os) => 'macos',
+			(bool) preg_match('/linux|gnu|ubuntu|debian|centos|red ?hat|rhel|fedora|suse|rocky|samba/', $os) => 'linux',
+			default => null,
+		};
 	}
 }

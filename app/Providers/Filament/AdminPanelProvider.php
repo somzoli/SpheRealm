@@ -18,6 +18,8 @@ use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use App\Filament\Auth\Loginoc;
+use App\Http\Controllers\ConsoleController;
+use Illuminate\Support\Facades\Route;
 use Filament\Support\Enums\MaxWidth;
 
 class AdminPanelProvider extends PanelProvider
@@ -59,6 +61,7 @@ class AdminPanelProvider extends PanelProvider
             ->authMiddleware([
                 Authenticate::class,
             ])
+            ->authenticatedRoutes(fn () => Route::get('/console/{ticket}', ConsoleController::class)->name('console'))
             ->plugins([
                 \BezhanSalleh\FilamentShield\FilamentShieldPlugin::make()
             ])

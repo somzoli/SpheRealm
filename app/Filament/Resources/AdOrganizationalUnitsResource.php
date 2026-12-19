@@ -2,25 +2,16 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Support\AdActions;
 use App\Filament\Resources\AdOrganizationalUnitsResource\Pages;
-use App\Filament\Resources\AdOrganizationalUnitsResource\RelationManagers;
 use App\Models\AdOrganizationalUnits;
-use App\Models\AdGroups;
-use App\Models\AdUsers;
-use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Filament\Infolists;
 use Filament\Infolists\Infolist;
 use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\Tabs;
-use Filament\Forms\Components\Section as FormSection;
-use Filament\Forms\Components\Split;
-use Filament\Notifications\Notification;
 
 class AdOrganizationalUnitsResource extends Resource
 {
@@ -60,6 +51,8 @@ class AdOrganizationalUnitsResource extends Resource
 
     public static function table(Table $table): Table
     {
+        $ad = new AdActions(Tables\Actions\Action::class);
+
         return $table
             ->columns([
                 Tables\Columns\TextColumn::make('name')
@@ -80,52 +73,17 @@ class AdOrganizationalUnitsResource extends Resource
                 //
             ])
             ->headerActions([
-                Tables\Actions\Action::make('Create OrganizationalUnit')
-                ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
-                ->icon('heroicon-o-plus')
-                ->modalIcon('heroicon-o-plus')
-                ->form([
-                    FormSection::make([
-                        Forms\Components\TextInput::make('name')
-                        ->maxLength(50)
-                        ->required(),
-                        Forms\Components\TextInput::make('description')
-                        ->maxLength(255),
-                    ])->columns(2),
-                    FormSection::make([
-                        Forms\Components\Select::make('organizational_unit')
-                        ->options(AdOrganizationalUnits::allOus())
-                        ->preload()
-                        ->searchable()
-                    ])->columns(1),
-                ])->action(function ($data) {
-                    try {
-                        AdOrganizationalUnits::createOu($data);
-                        Notification::make()
-                            ->title('Created')
-                            ->icon('heroicon-m-check-circle')
-                            ->success()
-                            ->send();
-                    } catch (\Throwable $e) {
-                        Notification::make()
-                            ->title('Create Process Failed')
-                            ->icon('heroicon-o-exclamation-triangle')
-                            ->body($e->getMessage())
-                            ->persistent()
-                            ->danger()
-                            ->send();
-                    }
-                    
-                }),
+                $ad->createOu(),
             ])
             ->actions([
-                //Tables\Actions\EditAction::make(),
                 Tables\Actions\ViewAction::make(),
-            ])
-            ->bulkActions([
-                /*Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
-                ]),*/
+                Tables\Actions\ActionGroup::make([
+                    $ad->editDescription(),
+                    $ad->rename(),
+                    $ad->move(),
+                    $ad->details(),
+                    $ad->delete(),
+                ]),
             ]);
     }
 

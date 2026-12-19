@@ -10,12 +10,13 @@
 - Local and LDAP user authentication
 - Role Management
 - Store SSH key pairs
-- Remote connection to linux clients (feature soon...)
-- Active Directory Administration (read-only at now)
-    - Users
-    - Groups
-    - Organizational Units
-    - Domain Computers
+- Remote connection to domain computers in the browser: Linux (SSH, password or stored key), Windows (RDP), MacOs (VNC)
+- Active Directory Administration
+    - Users: create, edit, rename, move, delete, reset password, unlock, enable/disable, expiry, group membership
+    - Groups: create, edit, rename, move, delete, members
+    - Organizational Units: create, edit, rename, move, delete (with content)
+    - Domain Computers: create, edit, move, delete, enable/disable, reset account
+    - AD Browser: all of the above in a directory tree, with search
 
 ## Dependencies
 - OS: Linux
@@ -39,7 +40,33 @@
 - Init system: ./init.sh (Answer questions and check results)
 - Webserver webroot example: /var/www/SpheRealm/public
 
+## Active Directory administration
+- Changes need the `super_admin` role. Others can browse with the view permissions; for the AD Browser grant `page_AdBrowser` (created by `php artisan shield:generate --all`).
+- The LDAP account in .env needs write permission in the directory, and passwords can only be set over LDAPS or StartTLS (LDAP_SSL / LDAP_TLS).
+
+## Remote access
+The browser talks to a small gateway (`gateway/server.js`), which uses Apache Guacamole's guacd for SSH, RDP and VNC.
+- Set `REMOTE_GATEWAY_KEY` in .env: openssl rand -hex 32
+- Start guacd: docker compose up -d
+- Start the gateway: npm run gateway (as a service in production)
+- Publish the gateway in the nginx server block of the panel, with HTTPS:
+```
+location /remote-gateway {
+    proxy_pass http://127.0.0.1:8090;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 1h;
+    access_log off;
+}
+```
+- Without a reverse proxy set `REMOTE_GATEWAY_URL=ws://HOST:8090` and `REMOTE_GATEWAY_HOST=0.0.0.0` (unencrypted, for testing only)
+- guacd has to reach the computers on the network. Windows: enable Remote Desktop. MacOs: enable Screen Sharing.
+- "Import Clients" imports the group set in "Ldap Computers Group DN", or every computer of the domain when it is empty.
+
 ## Test Commands
+- Unit and feature tests: php artisan test
+- The Active Directory tests write to the directory and only run with AD_TEST=1. Use a throwaway domain controller, never production.
 - DB connection test
 ``php artisan db:monitor ``
 - LDAP test
@@ -52,6 +79,7 @@
 - LdapRecord: MIT License
 - Calebporzio/sushi: MIT License
 - Spatie/dns: MIT license
+- guacamole-common-js, guacamole-lite: Apache License 2.0
 
 ## Sources
 - Laravel: https://laravel.com/

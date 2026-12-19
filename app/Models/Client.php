@@ -11,7 +11,9 @@ class Client extends Model
         'ip',
         'description',
         'type',
-        'port'
+        'port',
+        'guid',
+        'hostname'
     ];
 
     public function sshKeys()
