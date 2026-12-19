@@ -8,25 +8,28 @@ use App\Models\AdOrganizationalUnits;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\ViewAction;
 use Filament\Infolists;
-use Filament\Infolists\Infolist;
-use Filament\Infolists\Components\Section;
-use Filament\Infolists\Components\Tabs;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Schema;
 
 class AdOrganizationalUnitsResource extends Resource
 {
     protected static ?string $model = AdOrganizationalUnits::class;
 
-    protected static ?string $navigationIcon = 'heroicon-c-building-library';
-    protected static ?string $navigationGroup = 'Domain';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-c-building-library';
+    protected static string | \UnitEnum | null $navigationGroup = 'Domain';
     protected static ?int $navigationSort = 2;
     protected static ?string $navigationLabel = 'Org Units';
 
-    public static function infolist(Infolist $infolist): Infolist
+    public static function infolist(Schema $schema): Schema
     {
-        return $infolist
-            ->schema([
+        return $schema
+            ->components([
                 Section::make('User data')
+                ->columnSpan('full')
                 ->schema([
                     Tabs::make('Tabs')
                     ->tabs([
@@ -51,7 +54,7 @@ class AdOrganizationalUnitsResource extends Resource
 
     public static function table(Table $table): Table
     {
-        $ad = new AdActions(Tables\Actions\Action::class);
+        $ad = new AdActions;
 
         return $table
             ->columns([
@@ -75,9 +78,9 @@ class AdOrganizationalUnitsResource extends Resource
             ->headerActions([
                 $ad->createOu(),
             ])
-            ->actions([
-                Tables\Actions\ViewAction::make(),
-                Tables\Actions\ActionGroup::make([
+            ->recordActions([
+                ViewAction::make(),
+                ActionGroup::make([
                     $ad->editDescription(),
                     $ad->rename(),
                     $ad->move(),

@@ -41,7 +41,7 @@
 - Webserver webroot example: /var/www/SpheRealm/public
 
 ## Active Directory administration
-- Changes need the `super_admin` role. Others can browse with the view permissions; for the AD Browser grant `page_AdBrowser` (created by `php artisan shield:generate --all`).
+- Changes need the `super_admin` role. Others can browse with the view permissions; for the AD Browser grant `View:AdBrowser` (created by `php artisan shield:generate --all`).
 - The LDAP account in .env needs write permission in the directory, and passwords can only be set over LDAPS or StartTLS (LDAP_SSL / LDAP_TLS).
 
 ## Remote access

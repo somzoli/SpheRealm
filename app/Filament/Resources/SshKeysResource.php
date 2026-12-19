@@ -2,11 +2,18 @@
 
 namespace App\Filament\Resources;
 
+use Filament\Schemas\Schema;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Textarea;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Actions\EditAction;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteBulkAction;
+use App\Filament\Resources\SshKeysResource\Pages\ListSshKeys;
 use App\Filament\Resources\SshKeysResource\Pages;
 use App\Filament\Resources\SshKeysResource\RelationManagers;
 use App\Models\SshKeys;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -20,45 +27,49 @@ class SshKeysResource extends Resource
 {
     protected static ?string $model = SshKeys::class;
 
-    protected static ?string $navigationIcon = 'solar-key-bold';
+    protected static string | \BackedEnum | null $navigationIcon = 'solar-key-bold';
     protected static ?int $navigationSort = 0;
-    protected static ?string $navigationGroup = 'Settings';
+    protected static string | \UnitEnum | null $navigationGroup = 'Settings';
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
-                Forms\Components\Section::make()
+        return $schema
+            ->components([
+                \Filament\Schemas\Components\Section::make()
                 ->description('Properties')
+                ->columnSpan('full')
                 ->columns(1)
                 ->schema([
-                    Forms\Components\TextInput::make('name')
+                    TextInput::make('name')
                     ->required()
                     ->maxLength(255)
                     ->autofocus(),
-                    Forms\Components\TextInput::make('username')
+                    TextInput::make('username')
                     ->required()
                     ->maxLength(255)
                     ->unique(ignoreRecord: true),
-                    Forms\Components\TextInput::make('description')
+                    TextInput::make('description')
                     ->maxLength(255),
-                ])->collapsible()->persistCollapsed(),
-                Forms\Components\Section::make()
+                ]),
+                \Filament\Schemas\Components\Section::make()
                 ->description('Key Data')
                 ->columns(2)
+                ->columnSpan('full')
                 ->schema([
-                    Forms\Components\Textarea::make('private')
+                    Textarea::make('private')
                     ->label('Private KEY content')
                     ->required()
                     ->maxLength(5000)
-                    ->autosize()
+                    ->rows(10)
+                    ->cols(20)
                     ->unique(ignoreRecord: true),
-                    Forms\Components\Textarea::make('public')
+                    Textarea::make('public')
                     ->label('Public KEY content')
                     ->maxLength(5000)
-                    ->autosize()
+                    ->rows(10)
+                    ->cols(20)
                     ->unique(ignoreRecord: true),
-                ])->collapsible()->persistCollapsed()
+                ])
             ]);
     }
 
@@ -66,19 +77,19 @@ class SshKeysResource extends Resource
     {
         return $table
             ->columns([
-                Tables\Columns\TextColumn::make('name')
+                TextColumn::make('name')
                 ->searchable()
                 ->sortable(),
-                Tables\Columns\TextColumn::make('username')
+                TextColumn::make('username')
                 ->searchable()
                 ->sortable()
                 ->copyable()
                 ->copyMessage('Data copied')
                 ->copyMessageDuration(1500),
-                Tables\Columns\TextColumn::make('description')
+                TextColumn::make('description')
                 ->searchable()
                 ->sortable(),
-                Tables\Columns\TextColumn::make('private')
+                TextColumn::make('private')
                 ->searchable()
                 ->sortable()
                 ->wrap()
@@ -86,7 +97,7 @@ class SshKeysResource extends Resource
                 ->copyable()
                 ->copyMessage('Data copied')
                 ->copyMessageDuration(1500),
-                Tables\Columns\TextColumn::make('public')
+                TextColumn::make('public')
                 ->searchable()
                 ->sortable()
                 ->wrap()
@@ -102,12 +113,12 @@ class SshKeysResource extends Resource
             ->filters([
                 //
             ])
-            ->actions([
-                Tables\Actions\EditAction::make(),
+            ->recordActions([
+                EditAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+            ->toolbarActions([
+                BulkActionGroup::make([
+                    DeleteBulkAction::make(),
                 ]),
             ]);
     }
@@ -122,7 +133,7 @@ class SshKeysResource extends Resource
     public static function getPages(): array
     {
         return [
-            'index' => Pages\ListSshKeys::route('/'),
+            'index' => ListSshKeys::route('/'),
             //'create' => Pages\CreateSshKeys::route('/create'),
             //'edit' => Pages\EditSshKeys::route('/{record}/edit'),
         ];

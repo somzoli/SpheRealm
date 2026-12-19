@@ -1,18 +1,18 @@
 <?php
 namespace App\Filament\Auth;
-use Filament\Forms\Form;
+use Filament\Auth\Pages\Login;
+use Filament\Schemas\Schema;
+use Filament\Schemas\Components\Component;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Component;
-use Filament\Pages\Auth\Login as BaseAuth;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
-class Loginoc extends BaseAuth
+class Loginoc extends Login
 {
-    public function form(Form $form): Form
+    public function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
+        return $schema
+            ->components([
                 //$this->getEmailFormComponent(), 
                 $this->getLoginFormComponent(), 
                 $this->getPasswordFormComponent(),
@@ -49,7 +49,7 @@ class Loginoc extends BaseAuth
     protected function throwFailureValidationException(): never
     {
         throw ValidationException::withMessages([
-            'data.login' => __('filament-panels::pages/auth/login.messages.failed'),
+            'data.login' => __('filament-panels::auth/pages/login.messages.failed'),
         ]);
     }
 }

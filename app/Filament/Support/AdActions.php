@@ -4,17 +4,17 @@ namespace App\Filament\Support;
 
 use App\Services\ActiveDirectory;
 use Closure;
-use Filament\Actions\MountableAction;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Grid;
-use Filament\Forms\Components\Placeholder;
-use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Tabs;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rules\In;
 use LdapRecord\Models\ActiveDirectory\Entry;
@@ -23,14 +23,11 @@ use Throwable;
 /**
  * Active Directory operations as Filament actions.
  *
- * The tables and the AD Browser need different action classes, but offer the same
- * operations. The object is the table record, or the `guid` action argument.
+ * The tables and the AD Browser offer the same operations. The object is the table
+ * record, or the `guid` action argument.
  */
 class AdActions
 {
-    /** @param  class-string<MountableAction>  $class */
-    public function __construct(private string $class) {}
-
     public static function canManage(): bool
     {
         return (bool) auth()->user()?->hasRole('super_admin');
@@ -43,12 +40,12 @@ class AdActions
 
     // ---------------------------------------------------------------- Create
 
-    public function createUser(): MountableAction
+    public function createUser(): Action
     {
         return $this->make('createUser', 'New user', 'heroicon-o-user-plus', 'primary')
             ->modalWidth('4xl')
             ->fillForm(fn (array $arguments) => ['container' => self::container($arguments), 'must_change_password' => true])
-            ->form([
+            ->schema([
                 Section::make([
                     TextInput::make('first_name')->maxLength(64),
                     TextInput::make('last_name')->maxLength(64),
@@ -69,12 +66,12 @@ class AdActions
             ->action($this->run('User created', fn (array $data) => self::ad()->createUser($data)));
     }
 
-    public function createGroup(): MountableAction
+    public function createGroup(): Action
     {
         return $this->make('createGroup', 'New group', 'heroicon-o-user-group', 'primary')
             ->modalWidth('3xl')
             ->fillForm(fn (array $arguments) => ['container' => self::container($arguments), 'scope' => 'global', 'security' => true])
-            ->form([
+            ->schema([
                 Section::make([
                     TextInput::make('name')->required()->maxLength(64),
                     TextInput::make('email')->email()->maxLength(255),
@@ -87,12 +84,12 @@ class AdActions
             ->action($this->run('Group created', fn (array $data) => self::ad()->createGroup($data)));
     }
 
-    public function createOu(): MountableAction
+    public function createOu(): Action
     {
         return $this->make('createOu', 'New organizational unit', 'heroicon-o-folder-plus', 'primary')
             ->modalWidth('xl')
             ->fillForm(fn (array $arguments) => ['container' => self::container($arguments)])
-            ->form([
+            ->schema([
                 TextInput::make('name')->required()->maxLength(64),
                 TextInput::make('description')->maxLength(255),
                 self::containerSelect(),
@@ -100,12 +97,12 @@ class AdActions
             ->action($this->run('Organizational unit created', fn (array $data) => self::ad()->createOu($data)));
     }
 
-    public function createComputer(): MountableAction
+    public function createComputer(): Action
     {
         return $this->make('createComputer', 'New computer', 'heroicon-o-computer-desktop', 'primary')
             ->modalWidth('xl')
             ->fillForm(fn (array $arguments) => ['container' => self::container($arguments)])
-            ->form([
+            ->schema([
                 TextInput::make('name')->required()->maxLength(15)->regex('/^[A-Za-z0-9-]+$/'),
                 TextInput::make('description')->maxLength(255),
                 self::containerSelect(),
@@ -115,13 +112,13 @@ class AdActions
 
     // ------------------------------------------------------------------ Edit
 
-    public function editUser(): MountableAction
+    public function editUser(): Action
     {
         return $this->make('editUser', 'Edit', 'heroicon-o-pencil-square')
             ->modalHeading('Edit user')
             ->modalWidth('4xl')
             ->fillForm(fn (array $arguments, $record) => self::ad()->userFormData(self::guid($arguments, $record)))
-            ->form([
+            ->schema([
                 Tabs::make('user')->tabs([
                     Tabs\Tab::make('General')->columns(2)->schema([
                         TextInput::make('first_name')->maxLength(64),
@@ -164,13 +161,13 @@ class AdActions
             ->action($this->run('User updated', fn (array $data, string $guid) => self::ad()->updateUser($guid, $data)));
     }
 
-    public function editGroup(): MountableAction
+    public function editGroup(): Action
     {
         return $this->make('editGroup', 'Edit', 'heroicon-o-pencil-square')
             ->modalHeading('Edit group')
             ->modalWidth('2xl')
             ->fillForm(fn (array $arguments, $record) => self::ad()->groupFormData(self::guid($arguments, $record)))
-            ->form([
+            ->schema([
                 Grid::make(2)->schema([
                     TextInput::make('username')->label('Account name')->required()->maxLength(256),
                     TextInput::make('email')->email()->maxLength(255),
@@ -181,18 +178,18 @@ class AdActions
             ->action($this->run('Group updated', fn (array $data, string $guid) => self::ad()->updateGroup($guid, $data)));
     }
 
-    public function editDescription(): MountableAction
+    public function editDescription(): Action
     {
         return $this->make('editDescription', 'Edit', 'heroicon-o-pencil-square')
             ->modalWidth('xl')
             ->fillForm(fn (array $arguments, $record) => [
                 'description' => self::ad()->find(self::guid($arguments, $record))->getFirstAttribute('description'),
             ])
-            ->form([TextInput::make('description')->maxLength(1024)])
+            ->schema([TextInput::make('description')->maxLength(1024)])
             ->action($this->run('Object updated', fn (array $data, string $guid) => self::ad()->updateAttributes($guid, $data)));
     }
 
-    public function editComputer(): MountableAction
+    public function editComputer(): Action
     {
         return $this->make('editComputer', 'Edit', 'heroicon-o-pencil-square')
             ->modalHeading('Edit computer')
@@ -205,32 +202,32 @@ class AdActions
                     'location' => $computer->getFirstAttribute('location'),
                 ];
             })
-            ->form([
+            ->schema([
                 TextInput::make('description')->maxLength(1024),
                 TextInput::make('location')->maxLength(1024),
             ])
             ->action($this->run('Computer updated', fn (array $data, string $guid) => self::ad()->updateAttributes($guid, $data)));
     }
 
-    public function rename(): MountableAction
+    public function rename(): Action
     {
         return $this->make('rename', 'Rename', 'heroicon-o-tag')
             ->modalWidth('xl')
             ->fillForm(fn (array $arguments, $record) => [
                 'name' => self::ad()->find(self::guid($arguments, $record))->getFirstAttribute('name'),
             ])
-            ->form([
+            ->schema([
                 TextInput::make('name')->required()->maxLength(64)
                     ->helperText('Changes the name of the object in the directory. The account name stays the same.'),
             ])
             ->action($this->run('Object renamed', fn (array $data, string $guid) => self::ad()->rename($guid, $data['name'])));
     }
 
-    public function move(): MountableAction
+    public function move(): Action
     {
         return $this->make('move', 'Move', 'heroicon-o-arrow-right-circle')
             ->modalWidth('2xl')
-            ->form(fn (array $arguments, $record) => [
+            ->schema(fn (array $arguments, $record) => [
                 self::currentDn(self::guid($arguments, $record)),
                 self::containerSelect('Move to')->required(),
             ])
@@ -239,11 +236,11 @@ class AdActions
 
     // --------------------------------------------------------------- Members
 
-    public function members(): MountableAction
+    public function members(): Action
     {
         return $this->make('members', 'Members', 'heroicon-o-users')
             ->modalWidth('2xl')
-            ->form(fn (array $arguments, $record) => [
+            ->schema(fn (array $arguments, $record) => [
                 self::objectSelect('add', ['user', 'group', 'computer'])->label('Add members'),
                 self::currentSelect('remove', fn () => self::ad()->memberOptions(self::guid($arguments, $record)))->label('Remove current members'),
             ])
@@ -253,12 +250,12 @@ class AdActions
             }));
     }
 
-    public function groups(): MountableAction
+    public function groups(): Action
     {
         return $this->make('groups', 'Groups', 'heroicon-o-user-group')
             ->modalHeading('Group membership')
             ->modalWidth('2xl')
-            ->form(fn (array $arguments, $record) => [
+            ->schema(fn (array $arguments, $record) => [
                 self::objectSelect('add', ['group'])->label('Add to groups'),
                 self::currentSelect('remove', fn () => self::ad()->groupOptions(self::guid($arguments, $record)))->label('Remove from current groups')
                     ->helperText('The primary group is not listed.'),
@@ -271,11 +268,11 @@ class AdActions
 
     // --------------------------------------------------------------- Account
 
-    public function resetPassword(): MountableAction
+    public function resetPassword(): Action
     {
         return $this->make('resetPassword', 'Reset password', 'heroicon-o-key', 'warning')
             ->modalWidth('xl')
-            ->form(fn (array $arguments, $record) => [
+            ->schema(fn (array $arguments, $record) => [
                 self::currentDn(self::guid($arguments, $record)),
                 ...self::passwordFields(),
                 Checkbox::make('must_change')->label('User must change password at next logon'),
@@ -285,38 +282,38 @@ class AdActions
                 ->resetPassword($guid, $data['password'], (bool) $data['must_change'], (bool) $data['unlock'])));
     }
 
-    public function unlock(): MountableAction
+    public function unlock(): Action
     {
         return $this->confirm('unlock', 'Unlock', 'heroicon-o-lock-open', 'warning')
             ->action($this->run('Account unlocked', fn (array $data, string $guid) => self::ad()->unlock($guid)));
     }
 
-    public function enable(): MountableAction
+    public function enable(): Action
     {
         return $this->confirm('enable', 'Enable', 'heroicon-o-check-circle', 'success')
             ->action($this->run('Account enabled', fn (array $data, string $guid) => self::ad()->setEnabled($guid, true)));
     }
 
-    public function disable(): MountableAction
+    public function disable(): Action
     {
         return $this->confirm('disable', 'Disable', 'heroicon-o-no-symbol', 'warning')
             ->action($this->run('Account disabled', fn (array $data, string $guid) => self::ad()->setEnabled($guid, false)));
     }
 
-    public function resetComputer(): MountableAction
+    public function resetComputer(): Action
     {
         return $this->confirm('resetComputer', 'Reset account', 'heroicon-o-arrow-path', 'warning')
             ->modalDescription('The computer loses its connection to the domain and has to be joined again.')
             ->action($this->run('Computer account reset', fn (array $data, string $guid) => self::ad()->resetComputer($guid)));
     }
 
-    public function delete(): MountableAction
+    public function delete(): Action
     {
         return $this->make('delete', 'Delete', 'heroicon-o-trash', 'danger')
             ->modalWidth('xl')
             ->modalDescription('The object is removed from Active Directory. This cannot be undone here.')
             ->modalSubmitActionLabel('Delete')
-            ->form(function (array $arguments, $record) {
+            ->schema(function (array $arguments, $record) {
                 $guid = self::guid($arguments, $record);
                 if (! self::ad()->hasChildren($guid)) {
                     return [self::currentDn($guid)];
@@ -337,9 +334,9 @@ class AdActions
                 ->delete($guid, recursive: filled($data['confirmation'] ?? null))));
     }
 
-    public function details(): MountableAction
+    public function details(): Action
     {
-        return $this->class::make('details')
+        return Action::make('details')
             ->label('Attributes')
             ->icon('heroicon-o-document-magnifying-glass')
             ->color('gray')
@@ -353,9 +350,9 @@ class AdActions
 
     // --------------------------------------------------------------- Helpers
 
-    private function make(string $name, string $label, string $icon, string $color = 'gray'): MountableAction
+    private function make(string $name, string $label, string $icon, string $color = 'gray'): Action
     {
-        return $this->class::make($name)
+        return Action::make($name)
             ->label($label)
             ->icon($icon)
             ->modalIcon($icon)
@@ -363,7 +360,7 @@ class AdActions
             ->visible(fn () => self::canManage());
     }
 
-    private function confirm(string $name, string $label, string $icon, string $color): MountableAction
+    private function confirm(string $name, string $label, string $icon, string $color): Action
     {
         return $this->make($name, $label, $icon, $color)
             ->requiresConfirmation()
@@ -389,8 +386,8 @@ class AdActions
             Log::info("AD: $success", ['by' => auth()->user()->name, 'object' => $guid ?: ($data['name'] ?? null)]);
             Notification::make()->title($success)->success()->send();
 
-            if ($action instanceof \Filament\Tables\Actions\Action) {
-                $action->getTable()->getModel()::refreshRows();
+            if ($table = $action->getTable()) {
+                $table->getModel()::refreshRows();
                 $livewire->flushCachedTableRecords();
             }
         };
@@ -407,9 +404,9 @@ class AdActions
         return isset($arguments['guid']) ? self::ad()->find($arguments['guid'])->getDn() : null;
     }
 
-    private static function currentDn(string $guid): Placeholder
+    private static function currentDn(string $guid): TextEntry
     {
-        return Placeholder::make('object')->content(fn () => self::ad()->find($guid)->getDn());
+        return TextEntry::make('object')->state(fn () => self::ad()->find($guid)->getDn());
     }
 
     private static function accountName(): TextInput

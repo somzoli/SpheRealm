@@ -9,7 +9,14 @@ use App\Models\SshKeys;
 use App\Services\ActiveDirectory;
 use App\Services\RemoteAccess;
 use Filament\Forms;
-use Filament\Forms\Form;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Schema;
+use Filament\Actions\Action;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -22,15 +29,15 @@ class ClientResource extends Resource
 {
     protected static ?string $model = Client::class;
 
-    protected static ?string $navigationIcon = 'heroicon-s-computer-desktop';
-    protected static ?string $navigationGroup = 'Domain';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-s-computer-desktop';
+    protected static string | \UnitEnum | null $navigationGroup = 'Domain';
     protected static ?int $navigationSort = 3;
     protected static ?string $navigationLabel = 'Computers';
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema(self::fields());
+        return $schema
+            ->components(self::fields());
     }
 
     private static function fields(): array
@@ -69,9 +76,9 @@ class ClientResource extends Resource
         ];
     }
 
-    private static function connectAction(): Tables\Actions\Action
+    private static function connectAction(): Action
     {
-        return Tables\Actions\Action::make('connect')
+        return Action::make('connect')
             ->label(fn (Client $record) => 'Connect ('.strtoupper(RemoteAccess::protocol($record)).')')
             ->icon('heroicon-o-play')
             ->color('success')
@@ -80,7 +87,7 @@ class ClientResource extends Resource
             ->modalWidth('md')
             ->modalSubmitActionLabel('Connect')
             // The login is only asked for when the computer answers.
-            ->mountUsing(function (Form $form, Client $record, Tables\Actions\Action $action, RemoteAccess $remote) {
+            ->mountUsing(function (Schema $schema, Client $record, Action $action, RemoteAccess $remote) {
                 $problem = null;
                 $port = RemoteAccess::port($record);
                 if (! $remote->isConfigured()) {
@@ -99,9 +106,9 @@ class ClientResource extends Resource
                         ->send();
                     $action->cancel();
                 }
-                $form->fill(['method' => 'password', 'domain' => ActiveDirectory::domainName()]);
+                $schema->fill(['method' => 'password', 'domain' => ActiveDirectory::domainName()]);
             })
-            ->form(fn (Client $record) => [
+            ->schema(fn (Client $record) => [
                 Forms\Components\Radio::make('method')
                     ->label('Log in with')
                     ->options(['password' => 'Password', 'key' => 'SSH key'])
@@ -116,8 +123,8 @@ class ClientResource extends Resource
                     ->searchable()
                     ->required()
                     ->live()
-                    ->afterStateUpdated(fn ($state, Forms\Set $set) => $set('username', SshKeys::find($state)?->username))
-                    ->visible(fn (Forms\Get $get) => $get('method') === 'key'),
+                    ->afterStateUpdated(fn ($state, Set $set) => $set('username', SshKeys::find($state)?->username))
+                    ->visible(fn (Get $get) => $get('method') === 'key'),
                 Forms\Components\TextInput::make('username')
                     ->required($record->type !== 'macos')
                     ->helperText($record->type === 'macos' ? 'Leave empty if the computer only asks for a VNC password.' : null)
@@ -127,21 +134,22 @@ class ClientResource extends Resource
                     ->revealable()
                     ->required()
                     ->autocomplete('off')
-                    ->visible(fn (Forms\Get $get) => $get('method') !== 'key'),
+                    ->visible(fn (Get $get) => $get('method') !== 'key'),
                 Forms\Components\TextInput::make('passphrase')
                     ->label('Passphrase of the key')
                     ->password()
                     ->revealable()
                     ->autocomplete('off')
-                    ->visible(fn (Forms\Get $get) => $get('method') === 'key'),
+                    ->visible(fn (Get $get) => $get('method') === 'key'),
                 Forms\Components\TextInput::make('domain')
                     ->helperText('Empty for a local account.')
                     ->visible($record->type === 'windows'),
             ])
-            ->action(function (Client $record, array $data, Tables\Actions\Action $action, RemoteAccess $remote) {
+            ->action(function (Client $record, array $data, Action $action, RemoteAccess $remote) {
                 abort_if(($data['method'] ?? null) === 'key' && ! self::canUseKeys(), 403);
                 $ticket = $remote->issueTicket(auth()->user(), $record, $data);
-                $action->redirect(route('filament.admin.console', $ticket));
+                // The console is a page of its own, outside the SPA navigation of the panel.
+                $action->redirect(route('filament.admin.console', $ticket), navigate: false);
             });
     }
 
@@ -177,11 +185,11 @@ class ClientResource extends Resource
                 //
             ])
             ->headerActions([
-                Tables\Actions\Action::make('Create')
+                Action::make('Create')
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->icon('heroicon-o-user-plus')
                 ->modalIcon('heroicon-o-user-plus')
-                ->form(self::fields())
+                ->schema(self::fields())
                 ->action(function ($data, $model) {
                     $client = $model::create($data);
                     Notification::make()
@@ -190,7 +198,7 @@ class ClientResource extends Resource
                             ->success()
                             ->send();
                 }),
-                Tables\Actions\Action::make('import')
+                Action::make('import')
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->label('Import Clients')
                 ->action(function ($record) {
@@ -220,14 +228,14 @@ class ClientResource extends Resource
                 ->icon('heroicon-s-inbox-arrow-down')
                 ->color('warning'),
             ])
-            ->actions([
+            ->recordActions([
                 self::connectAction(),
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+                EditAction::make(),
+                DeleteAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+            ->toolbarActions([
+                BulkActionGroup::make([
+                    DeleteBulkAction::make(),
                 ]),
             ]);
     }

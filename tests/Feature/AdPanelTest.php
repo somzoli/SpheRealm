@@ -54,8 +54,8 @@ class AdPanelTest extends TestCase
     {
         $name = uniqid('panel');
         $user = User::create(['name' => $name, 'realname' => $name, 'email' => "$name@lab.test", 'password' => 'x']);
-        foreach (['ad::users', 'ad::groups', 'ad::organizational::units'] as $resource) {
-            $user->givePermissionTo(Permission::findOrCreate("view_any_$resource", 'web'));
+        foreach (['AdUsers', 'AdGroups', 'AdOrganizationalUnits'] as $resource) {
+            $user->givePermissionTo(Permission::findOrCreate("ViewAny:$resource", 'web'));
         }
         if ($admin) {
             $user->assignRole(Role::findOrCreate('super_admin', 'web'));
@@ -168,7 +168,7 @@ class AdPanelTest extends TestCase
         $this->signIn(admin: false);
         Livewire::test(AdBrowser::class)->assertForbidden();
 
-        auth()->user()->givePermissionTo(Permission::findOrCreate('page_AdBrowser', 'web'));
+        auth()->user()->givePermissionTo(Permission::findOrCreate('View:AdBrowser', 'web'));
         Livewire::test(AdBrowser::class)->call('select', $this->root)
             ->assertOk()->assertActionHidden('createUser')->assertActionHidden('delete')
             ->call('mountAction', 'delete', ['guid' => $this->root])->call('callMountedAction');

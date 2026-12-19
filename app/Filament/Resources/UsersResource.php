@@ -2,11 +2,23 @@
 
 namespace App\Filament\Resources;
 
+use Filament\Schemas\Schema;
+use Filament\Schemas\Components\Section;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Select;
+use Filament\Actions\Action;
+use Throwable;
+use Filament\Actions\EditAction;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\BulkAction;
+use App\Filament\Resources\UsersResource\Pages\ManageUsers;
 use App\Filament\Resources\UsersResource\Pages;
 use App\Filament\Resources\UsersResource\RelationManagers;
 use App\Models\Users;
+use App\Models\AdGroups;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -22,22 +34,22 @@ class UsersResource extends Resource
 {
     protected static ?string $model = User::class;
 
-    protected static ?string $navigationIcon = 'solar-shield-user-bold';
+    protected static string | \BackedEnum | null $navigationIcon = 'solar-shield-user-bold';
     protected static ?int $navigationSort = 0;
-    protected static ?string $navigationGroup = 'Access Shield';
+    protected static string | \UnitEnum | null $navigationGroup = 'Access Shield';
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
-                Forms\Components\Section::make()
+        return $schema
+            ->components([
+                Section::make()
                 ->description('Edit')
                 ->columns(3)
                 ->schema([
-                    Forms\Components\TextInput::make('name')
+                    TextInput::make('name')
                     ->readonly()
                     ->dehydrated(false),
-                    Forms\Components\Select::make('roles')
+                    Select::make('roles')
                     ->relationship('roles', 'name')
                     ->multiple()
                     ->preload()
@@ -50,44 +62,45 @@ class UsersResource extends Resource
     {
         return $table
             ->columns([
-                Tables\Columns\TextColumn::make('name')
+                TextColumn::make('name')
                 ->searchable()
                 ->sortable()
                 ->label('Username'),
-                Tables\Columns\TextColumn::make('realname')
+                TextColumn::make('realname')
                 ->searchable()
                 ->sortable()
                 ->label('Name'),
-                Tables\Columns\TextColumn::make('email')
+                TextColumn::make('email')
                 ->searchable()
                 ->sortable(),
-                Tables\Columns\TextColumn::make('domain')
+                TextColumn::make('domain')
                 ->badge()
                 ->searchable()
                 ->sortable(),
-                Tables\Columns\TextColumn::make('Roles.name')
+                TextColumn::make('Roles.name')
                 ->label('Roles')
                 ->searchable(),
             ])
             ->headerActions([
-                Tables\Actions\Action::make('Create')
+                Action::make('Create')
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->icon('heroicon-o-user-plus')
                 ->modalIcon('heroicon-o-user-plus')
-                ->form([
-                    Forms\Components\Section::make()
+                ->schema([
+                    Section::make()
                     ->columns(2)
+                    ->columnSpan('full')
                     ->schema([
-                        Forms\Components\TextInput::make('name')
+                        TextInput::make('name')
                         ->label('Username')
                         ->unique(ignoreRecord: true),
-                        Forms\Components\TextInput::make('realname')
+                        TextInput::make('realname')
                         ->unique(ignoreRecord: true),
-                        Forms\Components\TextInput::make('email')
+                        TextInput::make('email')
                         ->maxLength(255)
                         ->email()
                         ->unique(ignoreRecord: true),
-                        Forms\Components\TextInput::make('password')
+                        TextInput::make('password')
                         ->required()
                         ->maxLength(255)
                         ->password(),
@@ -101,9 +114,11 @@ class UsersResource extends Resource
                             ->success()
                             ->send();
                 }),
-                Tables\Actions\Action::make('import')
+                Action::make('import')
                 ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                 ->label('Import Users')
+                ->icon('heroicon-s-inbox-arrow-down')
+                ->color('warning')
                 ->action(function ($record) {
                     try {
                         // Run import in Helper
@@ -114,7 +129,7 @@ class UsersResource extends Resource
                                 ->persistent()
                                 ->success()
                                 ->send();
-                    } catch (\Throwable $e) {
+                    } catch (Throwable $e) {
                         // Show error message to user
                         Notification::make()
                                 ->title('Connection error')
@@ -124,21 +139,51 @@ class UsersResource extends Resource
                                 ->danger()
                                 ->send();
                     }
-                })
+                }),
+                Action::make('importgroup')
+                ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
+                ->label('Import Users From Group')
                 ->icon('heroicon-s-inbox-arrow-down')
-                ->color('warning'),
+                ->color('success')
+                ->schema([
+                    Select::make('name')
+                        ->label('Group')
+                        ->options(AdGroups::query()->pluck('name', 'distinguishedname'))
+                        ->required(),
+                ])
+                ->action(function ($data) {
+                    try {
+                        // Run import from group
+                        Controller::importUsersFromGroup($data);
+                        Notification::make()
+                                ->title('Import done')
+                                ->icon('heroicon-m-check-circle')
+                                ->persistent()
+                                ->success()
+                                ->send();
+                    } catch (Throwable $e) {
+                        // Show error message to user
+                        Notification::make()
+                                ->title('Connection error')
+                                ->icon('heroicon-o-exclamation-triangle')
+                                ->body($e->getMessage())
+                                ->persistent()
+                                ->danger()
+                                ->send();
+                    }
+                }),
             ])
             ->filters([
                 //
             ])
-            ->actions([
-                Tables\Actions\Action::make('Change Password')
+            ->recordActions([
+                Action::make('Change Password')
                 ->color('warning')
                 ->icon('heroicon-m-lock-closed')
                 ->modalIcon('heroicon-m-lock-closed')
                 ->visible(fn ($record) => (empty($record->domain) && auth()->user()->hasRole('super_admin')))
-                ->form([
-                    Forms\Components\TextInput::make('password')
+                ->schema([
+                    TextInput::make('password')
                     ->maxLength(255)
                     ->password()
                     ->required(),
@@ -151,20 +196,20 @@ class UsersResource extends Resource
                             ->success()
                             ->send();
                 }),
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+                EditAction::make(),
+                DeleteAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
-                    Tables\Actions\BulkAction::make('assign')
+            ->toolbarActions([
+                BulkActionGroup::make([
+                    DeleteBulkAction::make(),
+                    BulkAction::make('assign')
                     ->visible(fn(): bool => auth()->user()->hasRole('super_admin'))
                     ->label('Assig Roles')
                     ->icon('heroicon-o-shield-exclamation')
                     ->modalIcon('heroicon-o-shield-exclamation')
                     ->color('warning')
                     ->form([
-                        Forms\Components\Select::make('role_name')
+                        Select::make('role_name')
                             //->relationship('roles', 'name')
                             ->options(Role::query()->pluck('name', 'id'))
                             ->multiple()
@@ -191,7 +236,7 @@ class UsersResource extends Resource
     public static function getPages(): array
     {
         return [
-            'index' => Pages\ManageUsers::route('/'),
+            'index' => ManageUsers::route('/'),
         ];
     }
     public static function canCreate(): bool

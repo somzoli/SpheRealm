@@ -13,9 +13,9 @@ class AdBrowser extends Page
 {
     private const PER_PAGE = 50;
 
-    protected static ?string $navigationIcon = 'heroicon-o-rectangle-group';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-rectangle-group';
 
-    protected static ?string $navigationGroup = 'Domain';
+    protected static string | \UnitEnum | null $navigationGroup = 'Domain';
 
     protected static ?int $navigationSort = 4;
 
@@ -23,7 +23,7 @@ class AdBrowser extends Page
 
     protected static ?string $title = 'AD Browser';
 
-    protected static string $view = 'filament.pages.ad-browser';
+    protected string $view = 'filament.pages.ad-browser';
 
     /** GUID of the opened container; empty is the root of the domain. */
     #[Url]
@@ -38,8 +38,8 @@ class AdBrowser extends Page
 
     public static function canAccess(): bool
     {
-        // "page_AdBrowser" is the permission Shield generates for this page.
-        return AdActions::canManage() || (bool) auth()->user()?->can('page_AdBrowser');
+        // "View:AdBrowser" is the permission Shield generates for this page.
+        return AdActions::canManage() || (bool) auth()->user()?->can('View:AdBrowser');
     }
 
     public function boot(): void
@@ -158,7 +158,7 @@ class AdBrowser extends Page
 
     private function ad(): AdActions
     {
-        return new AdActions(Action::class);
+        return new AdActions;
     }
 
     public function createUserAction(): Action

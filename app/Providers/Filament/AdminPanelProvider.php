@@ -2,6 +2,9 @@
 
 namespace App\Providers\Filament;
 
+use Filament\Pages\Dashboard;
+use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
+use Filament\Support\Enums\Width;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -20,7 +23,6 @@ use Illuminate\View\Middleware\ShareErrorsFromSession;
 use App\Filament\Auth\Loginoc;
 use App\Http\Controllers\ConsoleController;
 use Illuminate\Support\Facades\Route;
-use Filament\Support\Enums\MaxWidth;
 
 class AdminPanelProvider extends PanelProvider
 {
@@ -29,18 +31,20 @@ class AdminPanelProvider extends PanelProvider
         return $panel
             ->default()
             ->id('admin')
+            ->spa()
             ->path('')
             ->login(Loginoc::class)
             ->brandName('SpheRealm')
             ->brandLogo(asset('images/logo.png'))
             ->darkModeBrandLogo(asset('images/logo-dark.png'))
+            ->favicon(asset('images/favicon.png'))
             ->colors([
                 'primary' => Color::Teal,
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
             ->pages([
-                Pages\Dashboard::class,
+                Dashboard::class,
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
             ->widgets([
@@ -63,12 +67,32 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authenticatedRoutes(fn () => Route::get('/console/{ticket}', ConsoleController::class)->name('console'))
             ->plugins([
-                \BezhanSalleh\FilamentShield\FilamentShieldPlugin::make()
+                FilamentShieldPlugin::make()
+                    ->gridColumns([
+                    'default' => 1,
+                    'sm' => 2,
+                    'lg' => 3
+                    ])
+                    ->sectionColumnSpan(1)
+                    ->checkboxListColumns([
+                        'default' => 1,
+                        'sm' => 2,
+                        'lg' => 4,
+                    ])
+                    ->resourceCheckboxListColumns([
+                        'default' => 1,
+                        'sm' => 2,
+                    ]),
             ])
             ->sidebarCollapsibleOnDesktop()
             ->sidebarWidth('16rem')
             ->viteTheme('resources/css/filament/admin/theme.css')
-            ->maxContentWidth(MaxWidth::Full)
+            ->maxContentWidth(Width::Full)
+            ->navigationGroups([
+                'Domain',
+                'Access shield',
+                'Settings',
+            ]);
             ;
     }
 }

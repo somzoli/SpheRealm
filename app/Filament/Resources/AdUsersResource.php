@@ -11,25 +11,28 @@ use Filament\Tables\Table;
 use LdapRecord\Models\ActiveDirectory\User;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Filters;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\ViewAction;
 use Filament\Infolists;
-use Filament\Infolists\Infolist;
-use Filament\Infolists\Components\Section;
-use Filament\Infolists\Components\Tabs;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Schema;
 
 class AdUsersResource extends Resource
 {
     protected static ?string $model = AdUsers::class;
 
-    protected static ?string $navigationIcon = 'heroicon-o-user';
-    protected static ?string $navigationGroup = 'Domain';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-user';
+    protected static string | \UnitEnum | null $navigationGroup = 'Domain';
     protected static ?int $navigationSort = 0;
     protected static ?string $navigationLabel = 'Accounts';
 
-    public static function infolist(Infolist $infolist): Infolist
+    public static function infolist(Schema $schema): Schema
     {
-        return $infolist
-            ->schema([
+        return $schema
+            ->components([
                 Section::make('User data')
+                ->columnSpan('full')
                 ->schema([
                     Tabs::make('Tabs')
                     ->tabs([
@@ -75,7 +78,7 @@ class AdUsersResource extends Resource
 
     public static function table(Table $table): Table
     {
-        $ad = new AdActions(Tables\Actions\Action::class);
+        $ad = new AdActions;
 
         return $table
             ->recordClasses(fn ($record) => match ($record->active) {
@@ -144,9 +147,9 @@ class AdUsersResource extends Resource
             ->headerActions([
                 $ad->createUser(),
             ])
-            ->actions([
-                Tables\Actions\ViewAction::make(),
-                Tables\Actions\ActionGroup::make([
+            ->recordActions([
+                ViewAction::make(),
+                ActionGroup::make([
                     $ad->editUser(),
                     $ad->resetPassword(),
                     $ad->unlock()->visible(fn ($record) => AdActions::canManage() && $record->locked === 'True'),
