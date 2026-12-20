@@ -31,6 +31,9 @@ unpack() { # archive, folder
     rm -rf "$2.new"
     mkdir -p "$2.new"
     tar --no-same-owner --no-same-permissions -xzf "$1" -C "$2.new"
+    # Files unpacked from a download inherit its quarantine, and Gatekeeper stops this Python
+    # then, because it is not notarized. The panel has checked its checksum.
+    [ "$SYSTEM" != macos ] || /usr/bin/xattr -dr com.apple.quarantine "$2.new"
     rm -rf "$2"
     mv "$2.new" "$2"
 }
