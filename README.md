@@ -110,7 +110,7 @@ location /remote-gateway {
 - "Import Clients" imports the group set in "Computers group DN", or every computer of the domain when it is empty.
 
 ## Agent
-A program on the computers that connects to the panel, so no port has to be open on them and no firewall has to be changed. A computer with a connected agent gets the "Connect (agent)" button, the others keep SSH, RDP or VNC.
+A program on the computers that connects to the panel, so no port has to be open on them and no firewall has to be changed. A computer with a connected agent gets the "Remote control" and "Connect (agent)" buttons, the others keep SSH, RDP or VNC.
 
 ### Set up
 - The gateway has to work (see Remote access). The agents use the same nginx block, `/remote-gateway`, so nothing has to be added.
@@ -122,9 +122,17 @@ A program on the computers that connects to the panel, so no port has to be open
 
 ### What it can do
 - Processes (end, pause, priority), services, logs (Event Viewer, journal and /var/log, MacOs system log), files (upload, download, rename, move, delete), certificates, the most used settings, restart and shutdown
+- Remote control: the screen, the mouse and the keyboard, without RDP or VNC turned on. Display, quality, key combinations, typing the clipboard, full screen
 - Desktop (RDP, VNC) and terminal (SSH) through the same connection: Remote Desktop, Screen Sharing or the SSH server has to be turned on, but may be closed in the firewall.
 - The user of the computer sees a notice on top of the screen with the name of the administrator while somebody is connected. Its text can be changed in the settings. It cannot be turned off; if it cannot be shown, the administrator is told.
 - Who did what is written to the log of the gateway (`journalctl -u spherealm-gateway`) and of the computer (`data/agent.log` in the folder of the agent: /opt/spherealm-agent, /Library/SpheRealmAgent, C:\Program Files\SpheRealm Agent).
+
+### Remote control
+- Windows: also shows the login screen and the questions of User Account Control. Ctrl+Alt+Del only works if the policy "Disable or enable software Secure Attention Sequence" allows it for services.
+- MacOs: somebody at the Mac has to turn on the Python of the agent in System Settings, Privacy & Security, under Screen Recording and Accessibility. The page tells its exact path. MacOs asks again after an update of Python. The login screen cannot be shown, use Desktop (VNC) there.
+- Linux: needs an Xorg session and libXtst (`apt install libxtst6`). Wayland does not let programs see or control the screen, and a server has no desktop: use Terminal (SSH).
+- Characters are typed as text, so the keyboard layouts may differ. What is typed is not written to any log.
+- After updating the panel restart the gateway (deploy.sh does it), then the agents update themselves.
 
 ### Security
 - The agent only connects outwards, with TLS to port 443, checks the certificate of the panel, and refuses an address without encryption.

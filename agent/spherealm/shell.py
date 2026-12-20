@@ -54,8 +54,10 @@ $OutputEncoding = [Console]::OutputEncoding
 $in = [Console]::In.ReadToEnd() | ConvertFrom-Json
 try {
 '''
+# Without the last line PowerShell ends with 1 if the last command found nothing, even with -ErrorAction SilentlyContinue.
 EPILOGUE = '''
 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
+exit 0
 '''
 
 

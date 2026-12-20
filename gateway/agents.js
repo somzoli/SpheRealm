@@ -4,7 +4,8 @@
 //   browser  --/session-->  gateway  <--/agent--  agent
 //   guacd    --TCP------->  gateway  <--/agent--  agent  --> 127.0.0.1:3389 of the computer
 //
-// Text messages are JSON. Binary ones belong to a tunnel: its number (4 bytes), then the data.
+// Text messages are JSON. Binary ones start with a number (4 bytes): of a tunnel, or of the session
+// of a browser that looks at the screen of the computer. Then comes the data.
 import { randomUUID } from 'node:crypto';
 import { createServer, isIP } from 'node:net';
 
@@ -12,6 +13,7 @@ const PING_EVERY = 30_000;
 const MAX_SESSION = 8 * 3600_000;
 const TUNNEL_WAIT = 15_000; // for guacd to use the tunnel
 const MAX_WAITING = 32 * 1024 * 1024; // bytes a slow reader may leave in memory
+const MAX_INPUT = 256; // keys and movements in one message
 const MAX_REQUESTS = 64; // answers one browser may wait for
 // Reading says nothing about what was changed, and the parts of a file would fill the log.
 const NOT_LOGGED = /^(file\.(list|read|chunk)|\w+\.(list|read|info|stores|sources))$/;
@@ -20,7 +22,7 @@ export class Agents {
     constructor({ tunnelHost, log = console.log }) {
         this.tunnelHost = tunnelHost || '127.0.0.1';
         this.log = log;
-        this.agents = new Map(); // id => { socket, since, sessions, tunnels, next }
+        this.agents = new Map(); // id => { socket, since, sessions, streams, tunnels, next }
     }
 
     online() {
@@ -35,14 +37,14 @@ export class Agents {
 
     addAgent(socket, { agent: id, name }) {
         this.disconnect(id, 'Replaced by a new connection'); // the old one may be dead without knowing it
-        const agent = { id, name, socket, since: Math.floor(Date.now() / 1000), sessions: new Map(), tunnels: new Map(), next: 1 };
+        const agent = { id, name, socket, since: Math.floor(Date.now() / 1000), sessions: new Map(), streams: new Map(), tunnels: new Map(), next: 1 };
         this.agents.set(id, agent);
         this.record('agent connected', { computer: name });
 
         keepAlive(socket);
         socket.on('message', (data, isBinary) => {
             try {
-                isBinary ? this.fromTunnel(agent, data) : this.fromAgent(agent, JSON.parse(data));
+                isBinary ? this.fromStream(agent, data) : this.fromAgent(agent, JSON.parse(data));
             } catch (error) {
                 this.record('agent error', { computer: name, error: error.message });
                 socket.close(1002);
@@ -98,11 +100,14 @@ export class Agents {
     openSession(agent, user, kind, browser = null) {
         const id = randomUUID();
         const waiting = new Set(); // numbers of the requests without an answer
+        const number = agent.next++;
         agent.sessions.set(id, { browser, waiting });
-        send(agent.socket, { t: 'open', s: id, user, kind }); // the agent shows the notice
+        if (browser) agent.streams.set(number, browser);
+        send(agent.socket, { t: 'open', s: id, n: number, user, kind }); // the agent shows the notice
         this.record('session opened', { computer: agent.name, user, kind });
         const close = () => {
             if (!agent.sessions.delete(id)) return;
+            agent.streams.delete(number);
             send(agent.socket, { t: 'close', s: id });
             this.record('session closed', { computer: agent.name, user, kind });
         };
@@ -128,7 +133,12 @@ export class Agents {
                 browser.close(1002);
                 return;
             }
-            const { id: number, op, args } = request ?? {};
+            const { id: number, op, args, input } = request ?? {};
+            if (Array.isArray(input) && input.length <= MAX_INPUT) {
+                // Not recorded: it contains what is typed, also passwords.
+                send(agent.socket, { t: 'input', s: session, e: input });
+                return;
+            }
             if (!Number.isSafeInteger(number) || typeof op !== 'string' || waiting.size >= MAX_REQUESTS) {
                 browser.close(1008);
                 return;
@@ -148,8 +158,15 @@ export class Agents {
 
     // -------------------------------------------------------------------- Tunnels
 
-    fromTunnel(agent, data) {
-        const tunnel = agent.tunnels.get(data.readUInt32BE(0));
+    fromStream(agent, data) {
+        const number = data.readUInt32BE(0);
+        const browser = agent.streams.get(number);
+        if (browser) {
+            if (browser.bufferedAmount > MAX_WAITING) browser.terminate();
+            else if (browser.readyState === browser.OPEN) browser.send(data.subarray(4), { binary: true });
+            return;
+        }
+        const tunnel = agent.tunnels.get(number);
         if (!tunnel) return;
         tunnel.socket.write(data.subarray(4));
         if (tunnel.socket.writableLength > MAX_WAITING) tunnel.end('guacd is too slow');

@@ -306,7 +306,9 @@ class AgentTest extends TestCase
         $this->gateway($online->agent);
         $this->signIn('ViewAny:Client', 'View:Client', 'Manage:Agent');
         Livewire::test(ListClients::class)
+            ->assertTableActionVisible('remoteControl', $online)
             ->assertTableActionVisible('agent', $online)->assertTableActionHidden('connect', $online)
+            ->assertTableActionHidden('remoteControl', $offline)
             ->assertTableActionHidden('agent', $offline)->assertTableActionVisible('connect', $offline);
 
         // Without the permission for the agent the direct connection is left.

@@ -93,6 +93,17 @@ class ClientResource extends Resource
             ->url(fn (Client $record) => self::getUrl('agent', ['record' => $record]));
     }
 
+    /** The screen of the computer through its agent. SSH, RDP and VNC stay for computers without one. */
+    private static function remoteControlAction(): Action
+    {
+        return Action::make('remoteControl')
+            ->label('Remote control')
+            ->icon('heroicon-o-computer-desktop')
+            ->color('success')
+            ->visible(fn (Client $record) => self::hasAgent($record))
+            ->url(fn (Client $record) => self::getUrl('agent', ['record' => $record]).'#screen'); // a tab of the page
+    }
+
     /** SSH, RDP or VNC: directly, or through the agent, which needs no open port on the computer. */
     public static function connectAction(bool $throughAgent = false): Action
     {
@@ -258,6 +269,7 @@ class ClientResource extends Resource
                 ->color('warning'),
             ])
             ->recordActions([
+                self::remoteControlAction(),
                 self::agentAction(),
                 self::connectAction(),
                 EditAction::make(),

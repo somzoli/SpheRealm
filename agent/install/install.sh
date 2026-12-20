@@ -27,9 +27,12 @@ if [ "$SYSTEM" = linux ] && ! command -v systemctl >/dev/null; then
 fi
 
 read -r AGENT PYTHON < "$PACKAGE/versions"
+folder() { # one that is there already is fine, whatever the mkdir of this system says
+    [ -d "$1" ] || mkdir "$1" || fail "The folder $1 cannot be created. If something else has this name, move it away."
+}
 unpack() { # archive, folder
     rm -rf "$2.new"
-    mkdir -p "$2.new"
+    folder "$2.new"
     tar --no-same-owner --no-same-permissions -xzf "$1" -C "$2.new"
     # Files unpacked from a download inherit its quarantine, and Gatekeeper stops this Python
     # then, because it is not notarized. The panel has checked its checksum.
@@ -38,7 +41,10 @@ unpack() { # archive, folder
     mv "$2.new" "$2"
 }
 umask 022
-mkdir -p "$BASE/versions" "$BASE/runtimes"
+[ -d /opt ] || [ "$SYSTEM" = macos ] || folder /opt
+folder "$BASE"
+folder "$BASE/versions"
+folder "$BASE/runtimes"
 unpack "$PACKAGE/python.tar.gz" "$BASE/runtimes/$PYTHON"
 unpack "$PACKAGE/agent.tar.gz" "$BASE/versions/$AGENT"
 exec "$BASE/runtimes/$PYTHON/python/bin/python3" -I -B "$BASE/versions/$AGENT/main.py" install "$PACKAGE"

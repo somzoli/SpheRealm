@@ -18,6 +18,7 @@ from .notice import REFRESH, Notice
 from .ops import OPS, files
 from .ops.system import addresses, os_name
 from .paths import DATA, WINDOWS, load_config, read_versions, save_config
+from .screen import Screen, clean_up, secure_attention
 from .shell import OpError
 from .ws import BINARY, TEXT, Closed, WebSocket
 
@@ -27,6 +28,7 @@ CHECK_EVERY = 3600
 SILENCE = 90  # seconds without a ping from the gateway
 TRY_FOR = 300  # seconds an update has to connect to the panel
 QUIET_OPS = ('file.chunk', 'file.read')
+SCREEN_OPS = ('screen.start', 'screen.stop', 'screen.secure')  # they need the connection
 
 
 class Restart(Exception):
@@ -40,6 +42,8 @@ class Agent:
         self.notice = Notice()
         self.socket = None
         self.sessions = {}  # id => name of the administrator
+        self.streams = {}  # id of a session => number of its binary messages
+        self.screens = {}  # id of a session => Screen
         self.tunnels = {}  # number => writer of the local connection
         self.tasks = set()
         self.offer = None
@@ -129,6 +133,11 @@ class Agent:
             action = message['t']
             if action == 'req':
                 self.start(self.answer(message))
+            elif action == 'input':
+                # Here and not in a task, so the keys keep their order. Never logged: it contains passwords.
+                screen = self.screens.get(message['s'])
+                if screen:
+                    screen.input(message['e'])
             elif action == 'open':
                 self.start(self.begin_session(message))
             elif action == 'close':
@@ -152,6 +161,7 @@ class Agent:
     async def begin_session(self, message: dict) -> None:
         log.info('%s connected (%s)', message['user'], message['kind'])
         self.sessions[message['s']] = message['user']
+        self.streams[message['s']] = message.get('n')
         notice = await self.refresh_notice()
         await self.send(t='opened', s=message['s'], notice=notice)
 
@@ -160,6 +170,8 @@ class Agent:
         if user is None:
             return
         log.info('%s disconnected', user)
+        self.streams.pop(session, None)
+        await self.stop_screen(session)
         await asyncio.to_thread(files.forget, session)
         if not self.sessions:
             await self.refresh_notice()
@@ -179,6 +191,28 @@ class Agent:
             if self.sessions:
                 await self.refresh_notice()
 
+    async def start_screen(self, session: str, display: int = 0, quality: str = 'balanced') -> None:
+        number = self.streams.get(session)
+        if number is None:
+            raise OpError('The gateway of the panel is too old for this: restart it on the server.')
+        if session not in self.screens:
+            head = struct.pack('>I', number)
+
+            async def send(data: bytes) -> None:
+                if self.socket:
+                    try:
+                        await self.socket.send(head + data, BINARY)
+                    except Closed:
+                        pass  # receive() notices it too
+
+            self.screens[session] = Screen(send)
+        self.screens[session].start(display=int(display), quality=str(quality))
+
+    async def stop_screen(self, session: str) -> None:
+        screen = self.screens.pop(session, None)
+        if screen:
+            await screen.stop()
+
     async def answer(self, message: dict) -> None:
         reply = {'t': 'res', 's': message['s'], 'id': message['id'], 'ok': False}
         user = self.sessions.get(message['s'])
@@ -186,7 +220,7 @@ class Agent:
         try:
             if user is None:
                 raise OpError('The session is over.')
-            if operation not in OPS:
+            if operation not in OPS and operation not in SCREEN_OPS:
                 raise OpError('This agent does not know this operation, it has to be updated.')
             args.pop('session', None)
             if operation in files.NEEDS_SESSION:
@@ -194,7 +228,14 @@ class Agent:
             if operation not in QUIET_OPS:
                 hidden = {key: value for key, value in args.items() if key not in ('data', 'password', 'session')}
                 log.info('%s: %s %s', user, operation, json.dumps(hidden, ensure_ascii=False)[:500])
-            reply['data'] = await asyncio.to_thread(OPS[operation], **args)
+            if operation == 'screen.start':
+                await self.start_screen(message['s'], **args)
+            elif operation == 'screen.stop':
+                await self.stop_screen(message['s'])
+            elif operation == 'screen.secure':
+                await asyncio.to_thread(secure_attention)
+            else:
+                reply['data'] = await asyncio.to_thread(OPS[operation], **args)
             reply['ok'] = True
         except (OpError, OSError) as error:
             reply['error'] = str(error) or 'It did not work.'
@@ -269,6 +310,7 @@ def run() -> int:
     handler = logging.handlers.RotatingFileHandler(DATA / 'agent.log', maxBytes=5_000_000, backupCount=3, encoding='utf-8')
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[handler])
     log.info('Started, version %s with Python %s', *read_versions())
+    clean_up()
     try:
         asyncio.run(Agent().run())
     except Restart:

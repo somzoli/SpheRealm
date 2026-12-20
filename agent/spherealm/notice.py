@@ -37,17 +37,17 @@ class Notice:
         PUBLIC.mkdir(exist_ok=True)
         write(NOTICE, json.dumps({'people': people, 'text': text}))
         try:
-            desktops = _desktops()
+            found = desktops()
         except (OpError, OSError, ValueError) as error:
             return f'The notice cannot be shown: {error}'
         problem = ''
         started = []
-        for desktop in desktops:
+        for desktop in found:
             window = self.windows.get(desktop['id'])
-            if window is not None and _is_running(window):
+            if window is not None and is_running(window):
                 continue
             try:
-                self.windows[desktop['id']] = _start(desktop)  # also again, if the user closed it
+                self.windows[desktop['id']] = start(desktop, command('notice'))  # also again, if the user closed it
                 started.append(desktop['id'])
             except (OpError, OSError) as error:
                 log.warning('No notice for %s: %s', desktop, error)
@@ -55,23 +55,23 @@ class Notice:
         if started:
             time.sleep(1.5)  # a window that cannot open is gone by now
             for desktop in started:
-                if not _is_running(self.windows[desktop]):
+                if not is_running(self.windows[desktop]):
                     del self.windows[desktop]
                     problem = 'The notice cannot be shown: its window did not open.'
-        if not desktops and LINUX and not self.told:
+        if not found and LINUX and not self.told:
             run('wall', f'{text} ({", ".join(people)})', check=False)
         self.told = True
-        return problem or ('shown' if desktops else 'nobody')
+        return problem or ('shown' if found else 'nobody')
 
 
-def _command() -> list:
+def command(*arguments: str) -> list:
     python = Path(sys.executable)
     if WINDOWS and (python.with_name('pythonw.exe')).exists():
         python = python.with_name('pythonw.exe')
-    return [str(python), '-I', '-B', str(VERSION_DIR / 'main.py'), 'notice']
+    return [str(python), '-I', '-B', str(VERSION_DIR / 'main.py'), *arguments]
 
 
-def _desktops() -> list:
+def desktops() -> list:
     """Graphical sessions with somebody logged in."""
     if WINDOWS:
         return _windows_sessions()
@@ -91,28 +91,30 @@ def _desktops() -> list:
             continue
         if not values.get('DISPLAY'):
             continue
-        variables = {name: values[name] for name in ('DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'HOME') if values.get(name)}
+        variables = {name: values[name] for name in (
+            'DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'HOME', 'WAYLAND_DISPLAY', 'XDG_SESSION_TYPE') if values.get(name)}
         key = f"{uid}/{values['DISPLAY']}"
         if key not in found or len(variables) > len(found[key]['variables']):
             found[key] = {'id': key, 'uid': uid, 'variables': variables}
     return list(found.values())
 
 
-def _start(desktop: dict):
+def start(desktop: dict, program: list, system: bool = False):
+    """Start a program on a desktop, as its user. On Windows it can also stay the system there."""
     if WINDOWS:
-        return _windows_start(desktop['id'])
+        return _windows_start(desktop['id'], program, system)
     quiet = {'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL}
     if os.geteuid() != 0:  # a test, without the service
-        return subprocess.Popen(_command(), **quiet)
+        return subprocess.Popen(program, **quiet)
     if MACOS:
-        return subprocess.Popen(['/bin/launchctl', 'asuser', str(desktop['uid']), '/usr/bin/sudo', '-u', f"#{desktop['uid']}", *_command()], **quiet)
+        return subprocess.Popen(['/bin/launchctl', 'asuser', str(desktop['uid']), '/usr/bin/sudo', '-u', f"#{desktop['uid']}", *program], **quiet)
     import pwd
     user = pwd.getpwuid(desktop['uid'])
-    return subprocess.Popen(_command(), env={'PATH': '/usr/bin:/bin', **desktop['variables']}, cwd='/', start_new_session=True,
+    return subprocess.Popen(program, env={'PATH': '/usr/bin:/bin', **desktop['variables']}, cwd='/', start_new_session=True,
                             user=user.pw_uid, group=user.pw_gid, extra_groups=os.getgrouplist(user.pw_name, user.pw_gid), **quiet)
 
 
-def _is_running(window) -> bool:
+def is_running(window) -> bool:
     if WINDOWS:
         import ctypes
         if ctypes.windll.kernel32.WaitForSingleObject(ctypes.c_void_p(window), 0) == 258:  # WAIT_TIMEOUT
@@ -140,8 +142,8 @@ def _windows_sessions() -> list:
         api.WTSFreeMemory(sessions)
 
 
-def _windows_start(session: int) -> int:
-    """Start the window in the session of the user: a service has no desktop of its own."""
+def _windows_start(session: int, program: list, system: bool) -> int:
+    """Start a program in the session of a user: a service has no desktop of its own."""
     import ctypes
     from ctypes import wintypes
 
@@ -167,13 +169,16 @@ def _windows_start(session: int) -> int:
     profile.DestroyEnvironmentBlock.argtypes = [ctypes.c_void_p]
 
     token, variables = wintypes.HANDLE(), ctypes.c_void_p()
-    if not sessions.WTSQueryUserToken(session, ctypes.byref(token)):
+    if system:
+        # Only the system sees the login screen and the questions of User Account Control.
+        _own_token(kernel, security, session, token)
+    elif not sessions.WTSQueryUserToken(session, ctypes.byref(token)):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
         profile.CreateEnvironmentBlock(ctypes.byref(variables), token, False)
         startup = Startup(cb=ctypes.sizeof(Startup), desktop='winsta0\\default')
         process = Process()
-        command = ctypes.create_unicode_buffer(subprocess.list2cmdline(_command()))
+        command = ctypes.create_unicode_buffer(subprocess.list2cmdline(program))
         flags = 0x08000000 | 0x00000400  # CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT
         if not security.CreateProcessAsUserW(token, None, command, None, None, False, flags, variables, None,
                                              ctypes.byref(startup), ctypes.byref(process)):
@@ -184,6 +189,30 @@ def _windows_start(session: int) -> int:
         if variables:
             profile.DestroyEnvironmentBlock(variables)
         kernel.CloseHandle(token)
+
+
+def _own_token(kernel, security, session: int, token) -> None:
+    """A copy of the token of this process that belongs to another session."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    security.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    security.DuplicateTokenEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(wintypes.HANDLE)]
+    security.SetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    own, number = wintypes.HANDLE(), wintypes.DWORD(session)
+    if not security.OpenProcessToken(kernel.GetCurrentProcess(), 0x0002 | 0x0008, ctypes.byref(own)):  # DUPLICATE, QUERY
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        # MAXIMUM_ALLOWED, SecurityImpersonation, TokenPrimary; then TokenSessionId
+        if not security.DuplicateTokenEx(own, 0x02000000, None, 2, 1, ctypes.byref(token)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not security.SetTokenInformation(token, 12, ctypes.byref(number), ctypes.sizeof(number)):
+            error = ctypes.WinError(ctypes.get_last_error())
+            kernel.CloseHandle(token)
+            raise error
+    finally:
+        kernel.CloseHandle(own)
 
 
 # ------------------------------------------------------------------ Side of the user

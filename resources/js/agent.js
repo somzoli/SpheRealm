@@ -1,10 +1,12 @@
 // <spherealm-agent>: manages a computer through its agent.
 import { Connection } from './agent/connection.js';
+import { screen } from './agent/screen.js';
 import { button, h } from './agent/ui.js';
-import * as views from './agent/views.js';
+import * as others from './agent/views.js';
 
+const views = { ...others, screen };
 const TABS = {
-    overview: 'Overview', processes: 'Processes', services: 'Services', logs: 'Logs',
+    overview: 'Overview', screen: 'Remote control', processes: 'Processes', services: 'Services', logs: 'Logs',
     files: 'Files', certificates: 'Certificates', settings: 'Settings',
 };
 
@@ -38,6 +40,7 @@ class SpheRealmAgent extends HTMLElement {
                 }[notice] ?? h('span', { className: 'sa-bad' }, notice));
                 this.#show(TABS[location.hash.slice(1)] ? location.hash.slice(1) : 'overview');
             },
+            picture: (data) => this.view?.picture?.(data),
             closed: (reason) => {
                 this.view?.stop?.();
                 this.status.replaceChildren(h('span', { className: 'sa-bad' }, '● Disconnected'), ` ${reason || 'The connection was lost.'} `, button('Connect again', () => this.#open()));
@@ -75,8 +78,9 @@ class SpheRealmAgent extends HTMLElement {
         const view = this.view = views[name]({
             computer: this.dataset.computer,
             call: (op, args) => this.connection.call(op, args),
+            input: (events) => this.connection.input(events),
             run: (work) => this.#run(work),
-            say: (text) => this.#say(text),
+            say: (text, problem) => this.#say(text, problem),
         });
         view.element.hidden = true;
         const waiting = h('p', { className: 'sa-note' }, 'Loading…');

@@ -54,6 +54,12 @@ select.sa-input { padding-right: 2rem; }
 .sa-setting + .sa-setting { border-top: 1px solid var(--sa-line); }
 .sa-setting small { display: block; color: var(--sa-dim); }
 
+.sa-frame { display: flex; justify-content: center; background: black; border-radius: .75rem; overflow: hidden; }
+.sa-frame:fullscreen { border-radius: 0; }
+.sa-screen { max-width: 100%; max-height: 80vh; min-height: 12rem; object-fit: contain; outline: none; touch-action: none; cursor: default; }
+.sa-frame:fullscreen .sa-screen { width: 100%; height: 100%; max-height: none; }
+.sa-frame:focus-within { box-shadow: 0 0 0 3px var(--primary-500); }
+
 .sa-dialog { width: min(28rem, 90vw); margin: auto; padding: 1.25rem; border: 1px solid var(--gray-200); border-radius: .75rem; background: white; color: var(--gray-950); font-size: .875rem; --sa-line: var(--gray-300); --sa-soft: var(--gray-50); --sa-field: white; }
 .dark .sa-dialog { background: var(--gray-900); color: white; border-color: rgb(255 255 255 / .1); }
 .sa-dialog::backdrop { background: rgb(0 0 0 / .5); }

@@ -3,15 +3,19 @@
 They only touch temporary folders and processes of their own. Where a protection is tested, the
 function that would do the harm is replaced, so a broken protection cannot do any.
 """
+import asyncio
 import base64
 import io
 import json
 import os
 import subprocess
 import sys
+import struct
 import tarfile
 import tempfile
+import threading
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -19,9 +23,129 @@ SOURCE = Path(__file__).resolve().parents[2] / 'agent'
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SOURCE))
 
-from spherealm import api, update  # noqa: E402
+from spherealm import api, screen, shell, update  # noqa: E402
 from spherealm.ops import OPS, certificates, files, processes  # noqa: E402
+from spherealm.remote import helper, keys  # noqa: E402
 from spherealm.shell import OpError  # noqa: E402
+
+
+class FakeDesktop:
+    """Records what would happen to the mouse and the keyboard."""
+
+    def __init__(self):
+        self.done = []
+
+    def __getattr__(self, name):
+        return lambda *args: self.done.append((name, *(set(arg) if isinstance(arg, set) else arg for arg in args)))
+
+
+class ScreenTest(unittest.TestCase):
+    @staticmethod
+    def put_together(canvas, width, parts):
+        for x, y, part_width, part_height, data in parts:
+            pixels = zlib.decompress(data)
+            for row in range(part_height):
+                start = ((y + row) * width + x) * 4
+                canvas[start:start + part_width * 4] = pixels[row * part_width * 4:(row + 1) * part_width * 4]
+
+    def test_only_changes_are_sent_and_give_the_same_picture(self):
+        width, height = 1000, 701  # not a multiple of a tile
+        picture = bytearray(os.urandom(width * height * 4))
+        encoder, canvas = helper.Encoder(), bytearray(len(picture))
+        first = encoder.encode(width, height, bytes(picture))
+        self.assertTrue(all(len(part[4]) < screen.MAX_MESSAGE - 100 for part in first))
+        self.put_together(canvas, width, first)
+        self.assertEqual(picture, canvas)
+        self.assertEqual([], encoder.encode(width, height, bytes(picture)))
+
+        for x, y in ((0, 0), (999, 700), (500, 333), (63, 400), (64, 431)):
+            picture[(y * width + x) * 4] ^= 0xFF
+        parts = encoder.encode(width, height, bytes(picture))
+        self.assertLess(sum(part[2] * part[3] for part in parts), width * height / 4)
+        self.put_together(canvas, width, parts)
+        self.assertEqual(picture, canvas)
+        self.assertEqual(width * height // 2, sum(part[2] * part[3] for part in encoder.encode(width // 2, height, bytes(width * height * 2))))
+
+    def test_keys_do_not_stay_pressed(self):
+        desktop = FakeDesktop()
+        pressed = helper.Pressed(desktop)
+        area = (100, 50, 200, 100)
+        pressed.handle({'t': 'button', 'b': 0, 'down': True, 'x': 1, 'y': 5}, area)
+        self.assertEqual([('move', 299, 149, set()), ('button', 0, True, 299, 149)], desktop.done)
+        desktop.done.clear()
+        for code in ('ControlLeft', 'AltRight'):
+            pressed.handle({'t': 'key', 'code': code, 'key': '', 'down': True}, area)
+        pressed.handle({'t': 'type', 'text': '@'}, area)  # Alt Gr: not a shortcut
+        self.assertEqual([('key', 'ControlLeft', '', False), ('key', 'AltRight', '', False), ('type', '@')], desktop.done[2:])
+        desktop.done.clear()
+        pressed.handle({'t': 'key', 'code': 'ShiftLeft', 'key': 'Shift', 'down': True}, area)
+        pressed.release()
+        self.assertEqual([('key', 'ShiftLeft', 'Shift', False), ('button', 0, False, 299, 149), ('finish',)], desktop.done[1:])
+
+    def test_letter_of_a_shortcut_counts_not_its_place(self):
+        self.assertEqual(ord('Z'), keys.find('KeyY', 'z', 0))
+        self.assertEqual(6, keys.find('KeyY', 'z', 1))
+        self.assertIsNone(keys.find('Nothing', '', 0))
+
+    def test_only_the_helper_with_the_token_is_accepted(self):
+        sent = []
+
+        class Helper:
+            def __init__(self, desktop, order):
+                self.order = order
+
+            def start(self):
+                async def connect():
+                    for token in ('wrong', self.order['token']):
+                        reader, writer = await asyncio.open_connection('127.0.0.1', self.order['port'])
+                        writer.write(struct.pack('>I', len(token)) + token.encode())
+                        if token == 'wrong':
+                            assert await reader.read() == b''
+                    sent.append(await screen.read_message(reader))
+                    writer.write(struct.pack('>I', 3) + b'\x01ab')
+                    error = b'\x00{"error": "No screen"}'
+                    writer.write(struct.pack('>I', len(error)) + error)
+                    await writer.drain()
+                    writer.close()
+                threading.Thread(target=lambda: asyncio.run(connect()), daemon=True).start()
+
+            def forget_token(self):
+                pass
+
+            clean = forget_token
+
+        async def scenario():
+            got = []
+
+            async def send(data):
+                got.append(data)
+            view = screen.Screen(send)
+            with mock.patch.object(screen, 'find_desktop', lambda: {}), mock.patch.object(screen, 'Helper', Helper):
+                view.start(display=0, quality='fast')
+                for _ in range(500):
+                    if view.writer is None:
+                        await asyncio.sleep(0.01)
+                view.input([{'t': 'ack'}])
+                await asyncio.wait_for(view.task, 10)
+            return got
+
+        self.assertEqual([b'\x01ab', b'\x00{"error": "No screen"}'], asyncio.run(scenario()))
+        self.assertEqual([b'[{"t": "ack"}]'], sent)
+
+    def test_desktop_without_a_way_to_show_it_is_told(self):
+        wayland = {'id': 'a', 'uid': 1000, 'variables': {'DISPLAY': ':0', 'WAYLAND_DISPLAY': 'wayland-0'}}
+        with mock.patch.multiple(screen, LINUX=True, MACOS=False, WINDOWS=False):
+            for found, text in (([wayland], 'Wayland'), ([], 'Terminal')):
+                with mock.patch.object(screen.notice, 'desktops', lambda found=found: found), self.assertRaisesRegex(OpError, text):
+                    screen.find_desktop()
+
+
+class PowerShellTest(unittest.TestCase):
+    def test_finding_nothing_is_not_a_failure(self):
+        with mock.patch.object(shell, 'run', return_value='') as run:
+            shell.powershell('Get-Process -Name nothing -ErrorAction SilentlyContinue')
+        script = base64.b64decode(run.call_args.args[-1]).decode('utf-16-le')
+        self.assertTrue(script.rstrip().endswith('\nexit 0'))
 
 
 class FilesTest(unittest.TestCase):

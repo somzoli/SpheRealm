@@ -21,11 +21,15 @@ def main() -> int:
     if command == 'notice':  # the window the user of the computer sees
         from spherealm.notice import show
         return show()
+    if command == 'screen':  # screen ORDER_FILE: shows and controls the desktop it runs on
+        from spherealm.remote.helper import run
+        return run(sys.argv[2])
     if command == 'check':  # can this version start with this Python?
         import spherealm.agent  # noqa: F401
+        import spherealm.remote.helper  # noqa: F401
         print('ok')
         return 0
-    print('Usage: main.py run | install FOLDER | uninstall | notice | check', file=sys.stderr)
+    print('Usage: main.py run | install FOLDER | uninstall | notice | screen FILE | check', file=sys.stderr)
     return 2
 
 
