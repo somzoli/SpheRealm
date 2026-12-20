@@ -1,6 +1,8 @@
 <?php
 
 use App\Services\AppSettings;
+use App\Services\Report;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 
@@ -22,3 +24,9 @@ Artisan::command('remote:config', function () {
     $this->output->write(json_encode(config('remote')));
 })->purpose('Print the remote access settings for the gateway (contains the key)');
 
+
+Artisan::command('report:send', function (Report $report) {
+    $this->info($report->send());
+})->purpose('Send the summary report to its recipients now');
+
+Report::schedule(app(Schedule::class));

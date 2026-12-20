@@ -50,6 +50,13 @@
 - Everybody with `View:Settings` can look at the page, changes need the `super_admin` role.
 - Local users can sign in when the directory is unreachable. To go back to the values of .env: `php artisan settings:clear ldap` (or mail, log, remote)
 
+## Reporting
+- Settings, Reporting: a summary of the directory, DNS, the computers and the users of the panel, sent by email daily, weekly or monthly to any number of recipients. "Preview" shows it, "Send now" or `php artisan report:send` sends it at once.
+- The schedule needs cron. In the crontab of the web server user (`crontab -u www-data -e`):
+```
+* * * * * cd /var/www/SpheRealm && php artisan schedule:run >/dev/null 2>&1
+```
+
 ## Active Directory administration
 - Changes need the `super_admin` role. Others can browse with the view permissions; for the AD Browser grant `View:AdBrowser` (created by `php artisan shield:generate --all`).
 - The LDAP account in the settings needs write permission in the directory, and passwords can only be set over LDAPS or StartTLS.
@@ -102,6 +109,7 @@ WantedBy=multi-user.target
     - 426: it works
     - 502: the gateway is not running
     - 404 or a page of the panel: the nginx block above is missing
+- "Which port?" in the same place explains every port and the commands to look them up.
 - guacd has to reach the computers on the network. Windows: enable Remote Desktop. MacOs: enable Screen Sharing.
 - "Import Clients" imports the group set in "Computers group DN", or every computer of the domain when it is empty.
 

@@ -37,6 +37,7 @@ class AdStatistics
         $enabledUsers = $users->reject(self::isDisabled(...));
 
         return [
+            'totals' => ['Users' => $users->count(), 'Computers' => $computers->count(), 'Groups' => $groups->count()],
             'created' => [
                 'Users' => self::createdPerMonth($users),
                 'Computers' => self::createdPerMonth($computers),

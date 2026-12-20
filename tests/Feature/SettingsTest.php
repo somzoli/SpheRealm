@@ -5,9 +5,15 @@ namespace Tests\Feature;
 use App\Filament\Pages\Settings as SettingsPage;
 use App\Models\Settings;
 use App\Models\User;
+use App\Services\ActiveDirectory;
+use App\Services\AdStatistics;
 use App\Services\AppSettings;
+use App\Services\DnsZones;
 use App\Services\RemoteAccess;
+use App\Services\Report;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
@@ -126,6 +132,80 @@ class SettingsTest extends TestCase
         $page->callAction(TestAction::make('testRemote')->schemaComponent('gateway'))
             ->assertNotified('It does not work');
         $this->assertNull(Settings::find('remote_gateway_port'));
+    }
+
+    public function test_report_is_scheduled_as_set(): void
+    {
+        $event = fn () => Report::schedule(new Schedule);
+        $this->assertNull($event());
+
+        Livewire::test(SettingsPage::class)
+            ->fillForm(['report_enabled' => true, 'report_recipients' => []])->call('save')->assertHasFormErrors(['report_recipients'])
+            ->fillForm([
+                'report_recipients' => ['a@lab.test', 'b@lab.test'], 'report_frequency' => 'monthly',
+                'report_monthday' => 15, 'report_time' => '06:30', 'report_timezone' => 'Europe/Budapest',
+            ])->call('save')->assertHasNoFormErrors();
+        app(AppSettings::class)->load();
+        $this->assertSame(['30 6 15 * *', 'Europe/Budapest'], [$event()->expression, $event()->timezone]);
+        $this->assertStringContainsString('report:send', $event()->command);
+
+        config(['report.frequency' => 'weekly', 'report.weekday' => 0]);
+        $this->assertSame('30 6 * * 0', $event()->expression);
+        config(['report.frequency' => 'daily']);
+        $this->assertSame('30 6 * * *', $event()->expression);
+    }
+
+    public function test_report_reaches_every_recipient_without_the_directory(): void
+    {
+        config(['report.recipients' => ['a@lab.test', 'b@lab.test'], 'mail.default' => 'array']);
+        $this->mock(ActiveDirectory::class, function ($mock) {
+            $mock->shouldReceive('flush');
+            $mock->shouldReceive('statistics')->andThrow(new \RuntimeException('<down>'));
+        });
+        $this->artisan('report:send')->assertSuccessful();
+
+        $mails = Mail::mailer('array')->getSymfonyTransport()->messages();
+        $this->assertSame([['a@lab.test'], ['b@lab.test']], $mails->map(fn ($mail) => array_map(
+            fn ($to) => $to->getAddress(), $mail->getOriginalMessage()->getTo(),
+        ))->all());
+        $html = $mails[0]->getOriginalMessage()->getHtmlBody();
+        $this->assertStringContainsString('&lt;down&gt;', $html);
+        $this->assertStringContainsString('Users with the role super_admin', $html);
+        $this->assertStringContainsString('sent to a@lab.test, b@lab.test', Settings::find('report_last')->value);
+    }
+
+    public function test_report_contains_every_part(): void
+    {
+        $this->mock(ActiveDirectory::class, function ($mock) {
+            $mock->shouldReceive('flush');
+            $mock->shouldReceive('cached')->andReturn([['id' => 'x', 'name' => 'OU']]);
+            $mock->shouldReceive('statistics')->andReturn(AdStatistics::summarize(collect(), collect(), collect()));
+        });
+        $this->mock(DnsZones::class, function ($mock) {
+            $mock->shouldReceive('zones')->andReturn([['guid' => 'z', 'name' => 'lab.test']]);
+            $mock->shouldReceive('records')->with('z')->andReturn([1, 2, 3]);
+        });
+        Model::clearBootedModels();
+        $sections = collect(app(Report::class)->sections());
+
+        $this->assertSame([], $sections->pluck('error')->filter()->all());
+        $sections = $sections->pluck('rows', 'title');
+        $this->assertSame(1, $sections['Active Directory']['Organizational units']);
+        $this->assertSame(['lab.test' => 3], $sections['DNS records']);
+        $this->assertSame(0, $sections['New objects']['Users this month']);
+        $this->assertCount(10, $sections);
+
+        Livewire::test(SettingsPage::class)
+            ->mountAction(TestAction::make('previewReport')->schemaComponent('report-section'))
+            ->assertMountedActionModalSee('lab.test');
+    }
+
+    public function test_guide_shows_the_ports_in_use(): void
+    {
+        config(['remote.gateway_port' => 8123, 'remote.guacd_port' => 4999]);
+        Livewire::test(SettingsPage::class)
+            ->mountAction(TestAction::make('remoteGuide')->schemaComponent('gateway'))
+            ->assertMountedActionModalSee(['8123', '4999', '/remote-gateway', 'PortNumber']);
     }
 
     public function test_only_super_admins_change_settings(): void

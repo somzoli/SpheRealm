@@ -3,15 +3,20 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Support\AdActions;
+use App\Mail\ReportMail;
+use App\Models\Settings as SettingsModel;
 use App\Services\ActiveDirectory;
 use App\Services\AppSettings;
 use App\Services\RemoteAccess;
+use App\Services\Report;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
@@ -127,6 +132,7 @@ class Settings extends Page
                     Tab::make('Email')->key('mail', isInheritable: false)->icon('heroicon-o-envelope')->schema($this->mailSections()),
                     Tab::make('Logging')->key('log', isInheritable: false)->icon('heroicon-o-document-text')->schema($this->logSections()),
                     Tab::make('Remote access')->key('remote', isInheritable: false)->icon('heroicon-o-computer-desktop')->schema($this->remoteSections()),
+                    Tab::make('Reporting')->key('report', isInheritable: false)->icon('heroicon-o-chart-bar')->schema($this->reportSections()),
                 ]),
             ]);
     }
@@ -238,7 +244,7 @@ class Settings extends Page
         return [
             $this->section('Gateway', 'The program between the browser and guacd. Restart it after changing anything here.')
                 ->key('gateway')
-                ->headerActions([$this->testAction('testRemote', 'Check', fn () => $this->testRemote())])
+                ->headerActions([$this->remoteGuideAction(), $this->testAction('testRemote', 'Check', fn () => $this->testRemote())])
                 ->schema([
                     $this->secret('remote_key', 'Gateway key')->columnSpanFull()
                         ->regex('/^[0-9a-fA-F]{64}$/')
@@ -265,6 +271,57 @@ class Settings extends Page
                     ->options($this->withCurrent(self::RDP_KEYBOARDS, 'remote.rdp_keyboard')),
                 Toggle::make('remote_rdp_ignore_certificate')->label('Accept any certificate')->inline(false)
                     ->helperText('Needed when the computers use self-signed certificates.'),
+            ]),
+        ];
+    }
+
+    private function reportSections(): array
+    {
+        $is = fn (string $frequency) => fn (Get $get) => $get('report_frequency') === $frequency;
+
+        return [
+            $this->section('Summary report', 'An email with the totals of the directory, DNS, the computers and the users of the panel.')
+                ->key('report-section')
+                ->headerActions([
+                    Action::make('previewReport')->label('Preview')->icon('heroicon-o-eye')->color('gray')
+                        ->visible(fn () => AdActions::canManage())
+                        ->modalHeading('Summary report')->modalWidth(Width::ThreeExtraLarge)
+                        ->modalSubmitAction(false)->modalCancelActionLabel('Close')
+                        ->modalContent(fn () => view('filament.settings.report-preview', [
+                            'html' => (new ReportMail(app(Report::class)->sections()))->render(),
+                        ])),
+                    $this->testAction('sendReport', 'Send now', function () {
+                        Mail::forgetMailers();
+
+                        return app(Report::class)->send();
+                    })->icon('heroicon-o-paper-airplane')->requiresConfirmation()
+                        ->modalDescription('The report is sent to every recipient of the form.'),
+                ])
+                ->schema([
+                    Toggle::make('report_enabled')->label('Send regularly')->live()->columnSpanFull(),
+                    TagsInput::make('report_recipients')->label('Recipients')->columnSpanFull()
+                        ->splitKeys([',', ' ', 'Tab'])
+                        ->nestedRecursiveRules(['email'])
+                        ->required(fn (Get $get) => (bool) $get('report_enabled'))
+                        ->placeholder('Email address, then Enter')
+                        ->helperText('Everybody gets an own email.'),
+                ]),
+            $this->section('Schedule')->schema([
+                Select::make('report_frequency')->label('How often')->required()->selectablePlaceholder(false)->live()
+                    ->options(['daily' => 'Every day', 'weekly' => 'Every week', 'monthly' => 'Every month']),
+                Select::make('report_weekday')->label('Day')->required()->selectablePlaceholder(false)->visible($is('weekly'))
+                    ->options([1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday', 0 => 'Sunday']),
+                TextInput::make('report_monthday')->label('Day of the month')->integer()->required()->minValue(1)->maxValue(28)
+                    ->visible($is('monthly')),
+                TimePicker::make('report_time')->label('Time')->required()->seconds(false)->format('H:i')->columnStart(1),
+                Select::make('report_timezone')->label('Time zone')->required()->searchable()
+                    ->options(fn () => array_combine(timezone_identifiers_list(), timezone_identifiers_list())),
+                TextEntry::make('report_last')->label('Last report')->placeholder('Not sent yet')
+                    ->state(fn () => SettingsModel::where('option', 'report_last')->value('value')),
+                TextEntry::make('report_scheduler')->label('Scheduler')->badge()
+                    ->state(fn () => Report::isSchedulerRunning() ? 'Running' : 'Not running')
+                    ->color(fn (string $state) => $state === 'Running' ? 'success' : 'danger')
+                    ->helperText(fn () => Report::isSchedulerRunning() ? null : 'Nothing is sent without it. Add to the crontab of the web server user: * * * * * cd '.base_path().' && php artisan schedule:run >/dev/null 2>&1'),
             ]),
         ];
     }
@@ -416,6 +473,26 @@ class Settings extends Page
         return 'Connected to '.$connection->getLdapConnection()->getHost();
     }
 
+    private function remoteGuideAction(): Action
+    {
+        return Action::make('remoteGuide')->label('Which port?')->icon('heroicon-o-question-mark-circle')->color('gray')
+            ->slideOver()
+            ->modalHeading('Ports of remote access')
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Close')
+            ->modalContent(fn () => view('filament.settings.remote-guide', [
+                'gateway' => (int) config('remote.gateway_port'),
+                'guacd' => (int) config('remote.guacd_port'),
+                'url' => self::gatewayUrl(),
+            ]));
+    }
+
+    /** Address of the gateway for a plain request. */
+    private static function gatewayUrl(): string
+    {
+        return preg_replace('/^ws/', 'http', config('remote.url') ?: 'ws'.(request()->isSecure() ? 's' : '').'://'.request()->getHttpHost().'/remote-gateway');
+    }
+
     private function testRemote(): string
     {
         $remote = app(RemoteAccess::class);
@@ -432,7 +509,7 @@ class Settings extends Page
             }
         }
 
-        $url = preg_replace('/^ws/', 'http', config('remote.url') ?: 'ws'.(request()->isSecure() ? 's' : '').'://'.request()->getHttpHost().'/remote-gateway');
+        $url = self::gatewayUrl();
         try {
             $status = Http::timeout(5)->withoutVerifying()->withoutRedirecting()->get($url)->status();
             if ($status !== 426) { // the answer of the gateway to anything but a WebSocket

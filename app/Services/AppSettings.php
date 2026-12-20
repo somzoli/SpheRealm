@@ -55,6 +55,14 @@ class AppSettings
         'remote_connect_timeout' => ['int', ['remote.connect_timeout']],
         'remote_rdp_keyboard' => ['string', ['remote.rdp_keyboard']],
         'remote_rdp_ignore_certificate' => ['bool', ['remote.rdp_ignore_certificate']],
+
+        'report_enabled' => ['bool', ['report.enabled']],
+        'report_recipients' => ['list', ['report.recipients']],
+        'report_frequency' => ['string', ['report.frequency']],
+        'report_weekday' => ['int', ['report.weekday']],
+        'report_monthday' => ['int', ['report.monthday']],
+        'report_time' => ['string', ['report.time']],
+        'report_timezone' => ['string', ['report.timezone']],
     ];
 
     /** Options read from the table where they are needed. */
