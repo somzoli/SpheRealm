@@ -195,6 +195,8 @@ class Settings extends Page
                 $this->port('mail_port'),
                 Select::make('mail_scheme')->label('Encryption')->required()->selectablePlaceholder(false)
                     ->options(['smtp' => 'STARTTLS, if the server offers it', 'smtps' => 'SSL/TLS (port 465)']),
+                Toggle::make('mail_verify_peer')->label('Verify certificate')->columnSpanFull()
+                    ->helperText('Turn off only for a trusted server with a self-signed certificate, or one issued for another name (for example when it is reached by IP address).'),
                 TextInput::make('mail_username')->label('Username')->maxLength(255)->autocomplete('off')->columnStart(1)
                     ->helperText('Empty: no login'),
                 $this->secret('mail_password', 'Password'),

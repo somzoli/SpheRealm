@@ -35,6 +35,7 @@ class AppSettings
         'mail_host' => ['string', ['mail.mailers.smtp.host']],
         'mail_port' => ['int', ['mail.mailers.smtp.port']],
         'mail_scheme' => ['string', ['mail.mailers.smtp.scheme']],
+        'mail_verify_peer' => ['bool', ['mail.mailers.smtp.verify_peer']],
         'mail_username' => ['string', ['mail.mailers.smtp.username']],
         'mail_password' => ['secret', ['mail.mailers.smtp.password']],
         'mail_from_address' => ['string', ['mail.from.address']],

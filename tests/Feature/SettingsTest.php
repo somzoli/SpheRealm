@@ -9,6 +9,7 @@ use App\Services\AppSettings;
 use App\Services\RemoteAccess;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -94,6 +95,18 @@ class SettingsTest extends TestCase
         // Without a username there is no login, so the password goes too.
         $settings->save(['mail_username' => null, 'mail_password' => null]);
         $this->assertNull(config('mail.mailers.smtp.password'));
+    }
+
+    public function test_certificate_of_the_mail_server_can_be_accepted_unverified(): void
+    {
+        $ssl = function (bool $verify) {
+            app(AppSettings::class)->save(['mail_verify_peer' => $verify]);
+            Mail::forgetMailers();
+
+            return Mail::mailer('smtp')->getSymfonyTransport()->getStream()->getStreamOptions()['ssl'] ?? [];
+        };
+        $this->assertArrayNotHasKey('verify_peer', $ssl(true));
+        $this->assertSame([false, false], [$ssl(false)['verify_peer'], $ssl(false)['verify_peer_name']]);
     }
 
     public function test_wrong_values_are_refused(): void

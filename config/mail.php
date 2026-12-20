@@ -44,6 +44,8 @@ return [
             'port' => env('MAIL_PORT', 2525),
             // smtp: STARTTLS when the server offers it, smtps: TLS from the start
             'scheme' => env('MAIL_SCHEME') ?? (env('MAIL_PORT') == 465 || env('MAIL_ENCRYPTION') === 'ssl' ? 'smtps' : 'smtp'),
+            // Off: accept self-signed certificates and ones issued for another name
+            'verify_peer' => env('MAIL_VERIFY_PEER', true),
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
             'timeout' => 10,
