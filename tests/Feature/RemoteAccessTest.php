@@ -45,6 +45,17 @@ class RemoteAccessTest extends TestCase
         $this->assertNull($this->remote->redeemTicket($this->user(2), $this->ticket('linux', ['username' => 'a', 'password' => 'b'])));
     }
 
+    public function test_vnc_does_not_resize_the_display(): void
+    {
+        // Otherwise guacd crashes if the size of the browser arrives during the login.
+        $session = $this->remote->redeemTicket($this->user(1), $this->ticket('macos', ['username' => 'a', 'password' => 'b']));
+        $this->assertSame('vnc', $session['connection']['type']);
+        $this->assertSame('true', $session['connection']['settings']['disable-display-resize']);
+
+        $session = $this->remote->redeemTicket($this->user(1), $this->ticket('linux', ['username' => 'a', 'password' => 'b']));
+        $this->assertArrayNotHasKey('disable-display-resize', $session['connection']['settings']);
+    }
+
     public function test_gateway_query_is_signed_and_hides_the_login(): void
     {
         $query = $this->remote->gatewayQuery(['type' => 'ssh', 'settings' => ['password' => 'titok']]);

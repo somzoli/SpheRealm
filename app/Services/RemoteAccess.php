@@ -167,6 +167,12 @@ class RemoteAccess
                 'resize-method' => 'display-update',
                 'enable-font-smoothing' => 'true',
             ],
+            'vnc' => [
+                ...$settings,
+                // guacd 1.6.0 crashes when the browser sends its size before the VNC login is finished.
+                // The page scales the picture, so resizing the display of the computer is not needed.
+                'disable-display-resize' => 'true',
+            ],
             default => $settings,
         });
     }
