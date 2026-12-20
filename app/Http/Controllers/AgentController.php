@@ -22,7 +22,7 @@ class AgentController extends Controller
             'token' => ['required', 'string', 'max:255'],
             'hostname' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9._-]+$/'],
             'os' => ['required', 'string', 'max:255'],
-            'target' => ['required', Rule::in(array_keys(AgentPackages::TARGETS))],
+            'target' => ['required', Rule::in([...array_keys(AgentPackages::TARGETS), AgentPackages::ANDROID])],
         ]);
         try {
             $agent = $this->agents->enroll($computer, $request->ip());
@@ -41,14 +41,14 @@ class AgentController extends Controller
             'hostname' => ['required', 'string', 'max:255'],
             'os' => ['required', 'string', 'max:255'],
             'agent' => ['required', 'string', 'max:100'],
-            'python' => ['required', 'string', 'max:100'],
+            'python' => [$agent->isMobile() ? 'nullable' : 'required', 'string', 'max:100'],
             'problem' => ['nullable', 'string'],
         ]);
         $agent->update([
             'hostname' => $state['hostname'],
             'os' => $state['os'],
             'version' => $state['agent'],
-            'python' => $state['python'],
+            'python' => $state['python'] ?? null,
             'problem' => mb_substr($state['problem'] ?? '', 0, 1000) ?: null,
             'seen_at' => now(),
         ]);

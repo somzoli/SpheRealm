@@ -55,7 +55,7 @@ class Agents
                 ->where('expires_at', '>', now())->where('uses', '>', 0)->lockForUpdate()->first()
                 ?? throw new RuntimeException('This installer has expired, download a new one from the panel.');
 
-            $client = $enrollment->client ?? $this->findClient($computer['hostname']);
+            $client = $enrollment->client ?? $this->findClient($computer['hostname'], $computer['target'] === AgentPackages::ANDROID);
             if ($client?->agent && ! $enrollment->client_id) {
                 // Anybody can call a computer by this name, so it does not replace the agent.
                 throw new RuntimeException("$client->name has an agent already. Remove it in the panel first, or download the installer for this computer.");
@@ -80,11 +80,13 @@ class Agents
         });
     }
 
-    private function findClient(string $hostname): ?Client
+    private function findClient(string $hostname, bool $mobile): ?Client
     {
         $hostname = Str::lower($hostname);
         $short = Str::before($hostname, '.');
-        $matches = Client::with('agent')->get()->filter(function (Client $client) use ($hostname, $short) {
+        // A phone chooses its own name, so it must not take the place of a computer, or the other way round.
+        $candidates = Client::with('agent')->where('type', $mobile ? '=' : '!=', 'android')->get();
+        $matches = $candidates->filter(function (Client $client) use ($hostname, $short) {
             $names = array_map(Str::lower(...), array_filter([$client->hostname, $client->name]));
 
             // A full name has to be the same. A short one stands for every domain.
@@ -167,6 +169,12 @@ class Agents
         return $user->realname ?: $user->name;
     }
 
+    /** Page a phone opens to get the app and to enroll. The token stays in the browser of the phone. */
+    public static function appUrl(string $token): string
+    {
+        return self::url()."/agent-app#$token";
+    }
+
     // --------------------------------------------------------------------- Gateway
 
     /** @return array<string, int> id of the connected agents => time of the connection */
@@ -206,6 +214,10 @@ class Agents
 
     public function isCurrent(Agent $agent): bool
     {
+        if ($agent->isMobile()) {
+            return $agent->version === $this->packages->android()['version'];
+        }
+
         return $agent->version === $this->packages->agent()['version']
             && $agent->python === ($this->packages->python($agent->target)['version'] ?? $agent->python);
     }

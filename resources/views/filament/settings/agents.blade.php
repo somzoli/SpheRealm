@@ -1,14 +1,14 @@
 @php($service = app(\App\Services\Agents::class))
 
 @if ($agents->isEmpty())
-    <p class="text-sm text-gray-500 dark:text-gray-400">No computer has an agent yet. Download the installer for its system, and start it there.</p>
+    <p class="text-sm text-gray-500 dark:text-gray-400">No device has an agent yet. Download the installer for a computer and start it there, or connect an Android phone.</p>
 @else
     {{-- Follow a running update. --}}
-    <div class="max-h-96 overflow-auto" @if ($agents->contains(fn ($agent) => $service->isOnline($agent) && ! $service->isCurrent($agent))) wire:poll.10s.visible @endif>
+    <div class="max-h-96 overflow-auto" @if ($agents->contains(fn ($agent) => ! $agent->isMobile() && $service->isOnline($agent) && ! $service->isCurrent($agent))) wire:poll.10s.visible @endif>
         <table class="w-full text-start text-sm">
             <thead class="text-gray-500 dark:text-gray-400">
                 <tr>
-                    @foreach (['Computer', 'State', 'Version', ''] as $heading)
+                    @foreach (['Device', 'State', 'Version', ''] as $heading)
                         <th class="py-2 pe-4 text-start font-medium">{{ $heading }}</th>
                     @endforeach
                 </tr>
@@ -29,14 +29,14 @@
                         </td>
                         <td class="py-2 pe-4">
                             <div>{{ $agent->version ?? '?' }}</div>
-                            <div class="text-gray-500 dark:text-gray-400">Python {{ $agent->python ?? '?' }}</div>
+                            <div class="text-gray-500 dark:text-gray-400">{{ $agent->isMobile() ? ($current ? 'App' : 'App, install the new version on the device') : 'Python '.($agent->python ?? '?') }}</div>
                             @if ($agent->problem)
                                 <div class="text-danger-600 dark:text-danger-400">{{ $agent->problem }}</div>
                             @endif
                         </td>
                         <td class="py-2">
                             <div class="flex items-center justify-end gap-4">
-                                @if (! $current && \App\Filament\Support\AdActions::canManage())
+                                @if (! $current && ! $agent->isMobile() && \App\Filament\Support\AdActions::canManage())
                                     <x-filament::link tag="button" icon="heroicon-o-arrow-up-circle" wire:click="updateAgent('{{ $agent->id }}')">Update</x-filament::link>
                                 @endif
                                 {{ ($this->removeAgentAction)(['agent' => $agent->id]) }}

@@ -4,6 +4,27 @@ import { ask, button, h, Table } from './ui.js';
 // Every view gets { call, run, say, computer } and returns { element, load(), stop() }.
 // run(work) shows what went wrong; say(text) tells that something is done.
 
+const meter = (used, total) => h('span', {}, `${bytes(used)} of ${bytes(total)} `, h('meter', { min: 0, max: total, high: total * 0.9, value: used }));
+const show = (list, facts) => list.replaceChildren(...Object.entries(facts).flatMap(([name, value]) => [h('dt', {}, name), h('dd', {}, value)]));
+
+/** A phone or tablet. */
+export function device({ call, run }) {
+    const list = h('dl', { className: 'sa-facts' });
+    const load = async () => {
+        const info = await call('system.info');
+        const { level, charging } = info.battery;
+        show(list, {
+            Name: info.hostname, Device: `${info.manufacturer} ${info.model}`, System: info.os,
+            'Security update': info.security_patch || 'Unknown', Network: info.network, 'IP address': info.addresses.join(', ') || 'None',
+            Battery: level === null ? 'Unknown' : `${level} %${charging ? ', charging' : ''}`,
+            Processors: `${info.cpus} (${info.arch})`, Memory: meter(info.memory_used, info.memory_total),
+            ...Object.fromEntries(info.disks.map((disk) => [disk.path, meter(disk.used, disk.total)])),
+            Running: duration(info.uptime), 'Screen lock': info.secure_lock ? 'On' : 'Off', Agent: info.agent,
+        });
+    };
+    return { element: h('div', {}, list, h('div', { className: 'sa-bar' }, button('Refresh', () => run(load)))), load };
+}
+
 export function overview({ call, run, say, computer }) {
     const list = h('dl', { className: 'sa-facts' });
     const power = async (action, label) => {
@@ -14,7 +35,6 @@ export function overview({ call, run, say, computer }) {
             });
         }
     };
-    const meter = (used, total) => h('span', {}, `${bytes(used)} of ${bytes(total)} `, h('meter', { min: 0, max: total, high: total * 0.9, value: used }));
 
     return {
         element: h('div', {}, list, h('div', { className: 'sa-bar' },
@@ -27,7 +47,7 @@ export function overview({ call, run, say, computer }) {
                 'Logged in': info.users.join(', ') || 'Nobody',
                 ...Object.fromEntries(info.disks.map((disk) => [disk.path, meter(disk.used, disk.total)])),
             };
-            list.replaceChildren(...Object.entries(facts).flatMap(([name, value]) => [h('dt', {}, name), h('dd', {}, value)]));
+            show(list, facts);
         },
     };
 }

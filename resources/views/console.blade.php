@@ -30,7 +30,7 @@
 <body>
     <div id="console" data-url="{{ $url }}" data-query="{{ $query }}" data-protocol="{{ $protocol }}" data-client="{{ $client }}">
         <header>
-            <a href="{{ $back }}">Computers</a>
+            <a href="{{ $back }}">Devices</a>
             <strong>{{ $name }}</strong>
             <span id="status" role="status">Connecting ({{ strtoupper($protocol) }})</span>
             {{-- A Mac sends all of its displays as one picture. The other protocols have a single display. --}}
@@ -54,7 +54,7 @@
             </div>
             <div id="message" role="alert" hidden>
                 <p></p>
-                <a href="{{ $back }}">Back to computers</a>
+                <a href="{{ $back }}">Back to devices</a>
             </div>
         </main>
     </div>

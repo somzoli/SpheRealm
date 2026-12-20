@@ -2,11 +2,12 @@
 
 namespace App\Models;
 
+use App\Services\AgentPackages;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** The agent program of a computer. */
+/** The agent program of a computer or phone. */
 class Agent extends Model
 {
     use HasUuids;
@@ -20,6 +21,12 @@ class Agent extends Model
             'update_requested' => 'boolean',
             'seen_at' => 'datetime',
         ];
+    }
+
+    /** An app on a phone or tablet. It tells about the device, but cannot control it or update itself. */
+    public function isMobile(): bool
+    {
+        return $this->target === AgentPackages::ANDROID;
     }
 
     public function client(): BelongsTo

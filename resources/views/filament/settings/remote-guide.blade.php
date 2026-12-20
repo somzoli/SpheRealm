@@ -27,7 +27,7 @@
         ],
         [
             'title' => '4. Ports of the computers',
-            'text' => 'These are not set here but at each computer (Computers, Edit, Port). Empty means the usual port: 22 for Linux (SSH), 3389 for Windows (RDP), 5900 for MacOs (VNC).',
+            'text' => 'These are not set here but at each computer (Device Management, Devices, Edit, Port). Empty means the usual port: 22 for Linux (SSH), 3389 for Windows (RDP), 5900 for MacOs (VNC).',
             'commands' => [
                 'Linux: port of SSH' => 'sudo ss -ltnp | grep sshd',
                 'Windows, in PowerShell: port of Remote Desktop' => "Get-ItemPropertyValue 'HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' PortNumber",

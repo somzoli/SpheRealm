@@ -94,6 +94,7 @@ class AdminPanelProvider extends PanelProvider
             ->maxContentWidth(Width::Full)
             ->navigationGroups([
                 'Domain',
+                'Device Management',
                 'Access shield',
                 'Settings',
             ]);

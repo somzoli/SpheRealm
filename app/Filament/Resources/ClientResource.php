@@ -31,9 +31,9 @@ class ClientResource extends Resource
     protected static ?string $model = Client::class;
 
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-s-computer-desktop';
-    protected static string | \UnitEnum | null $navigationGroup = 'Domain';
-    protected static ?int $navigationSort = 3;
-    protected static ?string $navigationLabel = 'Computers';
+    protected static string | \UnitEnum | null $navigationGroup = 'Device Management';
+    protected static ?int $navigationSort = 1;
+    protected static ?string $modelLabel = 'device';
 
     public static function form(Schema $schema): Schema
     {
@@ -65,6 +65,7 @@ class ClientResource extends Resource
                     'linux' => 'Linux',
                     'windows' => 'Windows',
                     'macos' => 'MacOs',
+                    'android' => 'Android',
                 ]),
             Forms\Components\TextInput::make('port')
                 ->integer()
@@ -100,7 +101,7 @@ class ClientResource extends Resource
             ->label('Remote control')
             ->icon('heroicon-o-computer-desktop')
             ->color('success')
-            ->visible(fn (Client $record) => self::hasAgent($record))
+            ->visible(fn (Client $record) => self::hasAgent($record) && ! $record->agent->isMobile())
             ->url(fn (Client $record) => self::getUrl('agent', ['record' => $record]).'#screen'); // a tab of the page
     }
 

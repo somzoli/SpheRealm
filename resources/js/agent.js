@@ -10,11 +10,15 @@ const TABS = {
     files: 'Files', certificates: 'Certificates', settings: 'Settings',
 };
 
+// The app on a phone only tells about the device.
+const MOBILE_TABS = { device: 'Overview' };
+
 class SpheRealmAgent extends HTMLElement {
     connectedCallback() {
+        this.names = this.dataset.mobile === '1' ? MOBILE_TABS : TABS;
         this.status = h('div', { className: 'sa-status', role: 'status' });
         this.message = h('div', { className: 'sa-message', role: 'alert', hidden: true });
-        this.tabs = h('div', { className: 'sa-tabs', role: 'tablist', onkeydown: (event) => this.#arrows(event) }, Object.entries(TABS).map(([name, label]) => h('button', {
+        this.tabs = h('div', { className: 'sa-tabs', role: 'tablist', onkeydown: (event) => this.#arrows(event) }, Object.entries(this.names).map(([name, label]) => h('button', {
             type: 'button', role: 'tab', id: `sa-tab-${name}`, 'aria-controls': 'sa-panel', onclick: () => this.#show(name),
         }, label)));
         this.panel = h('div', { id: 'sa-panel', className: 'sa-panel', role: 'tabpanel' });
@@ -35,10 +39,10 @@ class SpheRealmAgent extends HTMLElement {
         this.connection = new Connection({
             opened: (notice) => {
                 this.status.replaceChildren(h('span', { className: 'sa-good' }, '● Connected'), ' ', {
-                    shown: 'The user of the computer sees a notice about it.',
+                    shown: 'The user sees a notice about it.',
                     nobody: 'Nobody is logged in on the screen of the computer, so there is no notice.',
                 }[notice] ?? h('span', { className: 'sa-bad' }, notice));
-                this.#show(TABS[location.hash.slice(1)] ? location.hash.slice(1) : 'overview');
+                this.#show(this.names[location.hash.slice(1)] ? location.hash.slice(1) : Object.keys(this.names)[0]);
             },
             picture: (data) => this.view?.picture?.(data),
             closed: (reason) => {

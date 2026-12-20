@@ -13,6 +13,7 @@ use App\Services\Agents;
 use App\Services\AppSettings;
 use App\Services\RemoteAccess;
 use App\Services\Report;
+use chillerlan\QRCode\QRCode;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -289,9 +290,9 @@ class Settings extends Page
     private function agentSections(): array
     {
         return [
-            $this->section('Agents', 'A program on the computers that connects to the panel on port 443. No port has to be open on the computer.')
+            $this->section('Agents', 'A program on the computers and Android phones that connects to the panel on port 443. No port has to be open on them.')
                 ->key('agents')
-                ->headerActions([$this->downloadAgentAction()])
+                ->headerActions([$this->connectPhoneAction(), $this->downloadAgentAction()])
                 ->schema([
                     View::make('filament.settings.agents')->columnSpanFull()->viewData(fn () => ['agents' => Agent::with('client')->get()->sortBy('client.name')]),
                 ]),
@@ -364,12 +365,7 @@ class Settings extends Page
             ->action(function (array $data, Action $action, AgentPackages $packages) {
                 $url = Agents::url();
                 try {
-                    if (! Agents::isSecure($url)) {
-                        throw new RuntimeException("Agents only use encrypted connections, but the address is $url. Set the https address of the panel, and save it.");
-                    }
-                    if (! app(RemoteAccess::class)->isConfigured()) {
-                        throw new RuntimeException('The gateway key is missing: generate one in Settings, Remote access.');
-                    }
+                    $this->checkAgentConnection();
                     if (! $packages->python($data['target'])) {
                         set_time_limit(600);
                         $packages->updateRuntimes([$data['target']]);
@@ -385,6 +381,58 @@ class Settings extends Page
                 ], 60);
                 $action->redirect(route('filament.admin.agent-installer', $ticket), navigate: false);
             });
+    }
+
+    /** @throws RuntimeException if an agent enrolled now could not connect */
+    private function checkAgentConnection(): void
+    {
+        $url = Agents::url();
+        if (! Agents::isSecure($url)) {
+            throw new RuntimeException("Agents only use encrypted connections, but the address is $url. Set the https address of the panel, and save it.");
+        }
+        if (! app(RemoteAccess::class)->isConfigured()) {
+            throw new RuntimeException('The gateway key is missing: generate one in Settings, Remote access.');
+        }
+    }
+
+    private function connectPhoneAction(): Action
+    {
+        return Action::make('connectPhone')->label('Connect Android')->icon('heroicon-o-device-phone-mobile')->color('gray')
+            ->visible(fn () => AdActions::canManage())
+            ->modalWidth('lg')
+            ->modalDescription('Makes a QR code that installs the agent on Android phones and tablets, and adds them to the panel.')
+            ->modalSubmitActionLabel('Show the QR code')
+            ->fillForm(['uses' => 1, 'days' => 1])
+            ->schema([
+                TextInput::make('uses')->label('Number of devices')->integer()->required()->minValue(1)->maxValue(10000),
+                TextInput::make('days')->label('Can be used for')->suffix('days')->integer()->required()->minValue(1)->maxValue(365),
+            ])
+            ->action(function (array $data, Action $action, Agents $agents) {
+                try {
+                    $this->checkAgentConnection();
+                } catch (RuntimeException $e) {
+                    Notification::make()->title('The phone could not connect')->body(e($e->getMessage()))->danger()->persistent()->send();
+                    $action->halt();
+                }
+                $token = $agents->createEnrollment(null, (int) $data['uses'], (int) $data['days']);
+                Log::info('Agent QR code made', ['by' => auth()->user()->name, 'uses' => (int) $data['uses'], 'days' => (int) $data['days']]);
+                $this->replaceMountedAction('phoneCode', ['token' => $token]);
+            });
+    }
+
+    public function phoneCodeAction(): Action
+    {
+        return Action::make('phoneCode')
+            ->visible(fn () => AdActions::canManage())
+            ->modalHeading('Connect Android')
+            ->modalWidth('lg')
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Close')
+            ->modalContent(fn (array $arguments) => view('filament.settings.phone', [
+                'url' => $url = Agents::appUrl($arguments['token'] ?? ''),
+                'qr' => (new QRCode)->render($url),
+                'stored' => (bool) app(AgentPackages::class)->android()['file'],
+            ]));
     }
 
     /** Buttons of the list of agents. */
@@ -415,7 +463,7 @@ class Settings extends Page
         $agents = app(Agents::class);
         $told = $waiting = 0;
         foreach ($all as $agent) {
-            if (! $agents->isCurrent($agent)) {
+            if (! $agent->isMobile() && ! $agents->isCurrent($agent)) { // a phone installs the new app by hand
                 $agents->requestUpdate($agent) ? $told++ : $waiting++;
             }
         }

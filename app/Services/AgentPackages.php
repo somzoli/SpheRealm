@@ -27,6 +27,9 @@ class AgentPackages
         'macos-x86_64' => ['macOS (Intel)', 'x86_64-apple-darwin'],
     ];
 
+    /** Has an app of its own (android/) instead of a Python. */
+    public const ANDROID = 'android';
+
     public const PYTHONS = ['3.12', '3.13', '3.14'];
 
     private ?array $agent = null;
@@ -63,6 +66,14 @@ class AgentPackages
         }
 
         return $this->agent = ['version' => $version, 'file' => $path, 'sha256' => hash_file('sha256', $path)];
+    }
+
+    /** The app for Android. The file is missing until somebody has built it. */
+    public function android(): array
+    {
+        $file = config('agent.android_app');
+
+        return ['version' => trim(file_get_contents(config('agent.android_source').'/VERSION')), 'file' => is_file($file) ? $file : null];
     }
 
     /** @return array{version: string, file: string, sha256: string} | null */

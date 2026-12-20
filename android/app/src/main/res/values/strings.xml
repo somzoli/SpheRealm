@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SpheRealm Agent</string>
+    <string name="not_enrolled">This device is not connected to a panel.\n\nScan the QR code from Settings, Agents in the panel with the camera, then choose “Open the app” on the page.</string>
+    <string name="what_it_does">Administrators of the panel can see the name, model, system, battery, memory, storage and network addresses of this device. They cannot see your files, messages or screen. You are notified while somebody looks at it.</string>
+    <string name="battery">Allow running in the background</string>
+    <string name="battery_why">Android may stop the connection to save the battery. Allow it to keep the device reachable.</string>
+    <string name="notifications">Allow notifications</string>
+    <string name="notifications_why">Notifications are off, so you are not told when an administrator is connected.</string>
+    <string name="disconnect">Disconnect this device</string>
+    <string name="disconnect_question">The panel cannot reach this device any more. A new QR code is needed to connect it again.</string>
+    <string name="enroll_title">Connect this device?</string>
+    <string name="enroll_question">The device will be managed by\n\n%1$s\n\nOnly go on if you know this address and your administrator asked you to do it.</string>
+    <string name="enroll_replace">It leaves its current panel, %1$s.</string>
+    <string name="connect">Connect</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="failed">It did not work</string>
+    <string name="bad_link">The link is not complete. Scan the QR code of the panel again.</string>
+    <string name="connecting">Connecting…</string>
+    <string name="connected">Connected</string>
+    <string name="offline">No connection, trying again</string>
+    <string name="removed">The panel does not know this device any more. Ask for a new QR code.</string>
+    <string name="channel_connection">Connection</string>
+    <string name="channel_sessions">Administrators</string>
+    <string name="session_title">%1$s is connected to this device</string>
+    <string name="session_text">They can see information about the device.</string>
+</resources>

@@ -316,6 +316,55 @@ class AgentTest extends TestCase
         Livewire::test(ListClients::class)->assertTableActionHidden('agent', $online)->assertTableActionVisible('connect', $online);
     }
 
+    public function test_phone_is_enrolled_with_a_qr_code(): void
+    {
+        $this->gateway();
+        $this->signIn('View:Settings')->assignRole(Role::findOrCreate('super_admin', 'web'));
+        config(['agent.android_app' => "$this->storage/app.apk"]);
+        $page = Livewire::test(SettingsPage::class)
+            ->callAction(TestAction::make('connectPhone')->schemaComponent('agents', 'form'), ['uses' => 1, 'days' => 1])
+            ->assertActionMounted('phoneCode')->assertMountedActionModalSeeHtml('data:image/svg+xml;base64,')->assertMountedActionModalSee('not stored on this server');
+        $token = $page->instance()->mountedActions[0]['arguments']['token'];
+        $page->assertMountedActionModalSee("https://panel.lab.test/agent-app#$token");
+
+        // The computer with this name keeps its place.
+        $computer = Client::create(['name' => 'Pixel-8-ab12', 'type' => 'windows']);
+        $phone = ['token' => $token, 'hostname' => 'Pixel-8-ab12', 'os' => 'Android 15', 'target' => 'android'];
+        $answer = $this->postJson('/api/agent/enroll', $phone)->assertOk()->json();
+        $this->postJson('/api/agent/enroll', $phone)->assertForbidden();
+        $agent = Agent::find($answer['agent']);
+        $this->assertNull($computer->fresh()->agent);
+        $this->assertSame('android', $agent->client->type);
+
+        $this->withToken($this->token($agent, secret: $answer['secret']))
+            ->postJson('/api/agent/check-in', ['hostname' => 'Pixel-8-ab12', 'os' => 'Android 15', 'agent' => '0.0.1'])
+            ->assertOk()->assertJsonPath('update', null);
+        $this->assertFalse(app(Agents::class)->isCurrent($agent->fresh()));
+        Livewire::test(SettingsPage::class)->assertSee('install the new version on the device');
+    }
+
+    public function test_phone_gets_the_app_without_signing_in(): void
+    {
+        config(['agent.android_app' => "$this->storage/app.apk"]);
+        $this->get('/agent-app')->assertOk()->assertSee('not stored on this server')->assertSee('panel.lab.test');
+        $this->get('/agent-app/download')->assertNotFound();
+        File::ensureDirectoryExists($this->storage);
+        File::put("$this->storage/app.apk", 'app');
+        $this->get('/agent-app')->assertSee('Download SpheRealm Agent');
+        $this->get('/agent-app/download')->assertOk()->assertHeader('Content-Type', 'application/vnd.android.package-archive');
+    }
+
+    public function test_phone_has_no_remote_control(): void
+    {
+        $phone = Client::create(['name' => 'Pixel', 'type' => 'android']);
+        $agent = $phone->agent()->create(['secret' => 'secret', 'target' => 'android', 'hostname' => 'Pixel', 'version' => '0.1.0']);
+        $this->gateway($agent);
+        $this->signIn('ViewAny:Client', 'View:Client', 'Manage:Agent');
+        Livewire::test(ListClients::class)
+            ->assertTableActionVisible('agent', $phone)->assertTableActionHidden('remoteControl', $phone)->assertTableActionHidden('connect', $phone);
+        Livewire::test(ManageAgent::class, ['record' => $phone->id])->assertOk()->assertSee('data-mobile="1"', false)->assertActionHidden('connect');
+    }
+
     public function test_agent_page_needs_its_permission(): void
     {
         $agent = $this->agent();

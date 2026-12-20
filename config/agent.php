@@ -24,6 +24,10 @@ return [
     'source' => base_path('agent'),
     'storage' => env('AGENT_STORAGE', storage_path('app/agents')),
 
+    // The app for phones: its source (only the version is read), and the built program.
+    'android_source' => base_path('android'),
+    'android_app' => env('AGENT_ANDROID_APP', storage_path('app/agents/spherealm-agent.apk')),
+
     // Releases of https://github.com/astral-sh/python-build-standalone
     'python_releases' => 'https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest',
 ];

@@ -10,6 +10,7 @@
 - Local and LDAP user authentication
 - Role Management
 - Store SSH key pairs
+- Android phones and tablets: enrolled with a QR code, their state and data in the panel
 - Remote connection to domain computers in the browser: Linux (SSH, password or stored key), Windows (RDP), MacOs (VNC)
 - Agent for Linux, Windows and MacOs: remote access over port 443, processes, services, logs, files, certificates and settings in the browser, with automatic updates
 - Active Directory Administration
@@ -145,6 +146,16 @@ A program on the computers that connects to the panel, so no port has to be open
 ### Good to know
 - guacd has to reach the tunnels of the gateway. With the docker-compose.yml of the panel it runs on the network of the server: run `docker compose up -d` again after updating from an earlier version. With Docker Desktop use `docker compose up -d guacd-desktop` and set "This server for guacd" to host.docker.internal.
 - MacOs: the folders of the users need Full Disk Access for SpheRealmAgent (see README.txt in the installer), and MacOs may refuse to trust a root certificate without somebody at the computer.
+
+### Android
+An app for phones and tablets (Android 8 or later, source in `android/`). This first version enrolls the device, shows in the panel whether it is connected, and tells about it: model, system, security update, battery, memory, storage, network. It cannot control the device or show its screen.
+- Build it: `cd android && ./gradlew assembleRelease`, with JDK 17 and the Android SDK 35. Sign it with a key of your own, set in `android/keystore.properties` (storeFile, storePassword, keyAlias, keyPassword). Keep the key: Android only updates the app if the new version has the same one.
+- Copy it to `storage/app/agents/spherealm-agent.apk` on the server (or set AGENT_ANDROID_APP), so phones can download it.
+- Settings, Agents, "Connect Android" makes a QR code. The page it opens installs the app and connects it. The app asks before it connects, and can disconnect itself.
+- A certificate of an own authority has to be installed on the phone first (Settings, Security, Install a certificate). "Certificate to trust" is not used by phones.
+- The user gets a notification with the name of the administrator while somebody is connected. If notifications are off, the administrator is told.
+- Updates are installed by hand: the settings show which devices have an old version.
+- Allow running in the background (button in the app), otherwise Android may end the connection to save the battery.
 
 ## Test Commands
 - Unit and feature tests: php artisan test
