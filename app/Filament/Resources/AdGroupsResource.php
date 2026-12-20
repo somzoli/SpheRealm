@@ -109,15 +109,7 @@ class AdGroupsResource extends Resource
             ])
             ->recordActions([
                 ViewAction::make(),
-                ActionGroup::make([
-                    $ad->editGroup(),
-                    $ad->members(),
-                    $ad->groups(),
-                    $ad->rename(),
-                    $ad->move(),
-                    $ad->details(),
-                    $ad->delete(),
-                ]),
+                ActionGroup::make($ad->forGroup()),
             ]);
     }
 

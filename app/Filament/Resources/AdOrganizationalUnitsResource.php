@@ -80,13 +80,7 @@ class AdOrganizationalUnitsResource extends Resource
             ])
             ->recordActions([
                 ViewAction::make(),
-                ActionGroup::make([
-                    $ad->editDescription(),
-                    $ad->rename(),
-                    $ad->move(),
-                    $ad->details(),
-                    $ad->delete(),
-                ]),
+                ActionGroup::make($ad->forOu()),
             ]);
     }
 

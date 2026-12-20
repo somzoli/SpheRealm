@@ -149,18 +149,7 @@ class AdUsersResource extends Resource
             ])
             ->recordActions([
                 ViewAction::make(),
-                ActionGroup::make([
-                    $ad->editUser(),
-                    $ad->resetPassword(),
-                    $ad->unlock()->visible(fn ($record) => AdActions::canManage() && $record->locked === 'True'),
-                    $ad->enable()->visible(fn ($record) => AdActions::canManage() && $record->active === 'False'),
-                    $ad->disable()->visible(fn ($record) => AdActions::canManage() && $record->active === 'True'),
-                    $ad->groups(),
-                    $ad->rename(),
-                    $ad->move(),
-                    $ad->details(),
-                    $ad->delete(),
-                ]),
+                ActionGroup::make($ad->forUser()),
             ]);
     }
 

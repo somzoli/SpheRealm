@@ -12,7 +12,7 @@
 - Store SSH key pairs
 - Remote connection to domain computers in the browser: Linux (SSH, password or stored key), Windows (RDP), MacOs (VNC)
 - Active Directory Administration
-    - Users: create, edit, rename, move, delete, reset password, unlock, enable/disable, expiry, group membership
+    - Users: create, edit, rename, move, delete, reset password, profile picture, unlock, enable/disable, expiry, group membership
     - Groups: create, edit, rename, move, delete, members
     - Organizational Units: create, edit, rename, move, delete (with content)
     - Domain Computers: create, edit, move, delete, enable/disable, reset account
@@ -23,7 +23,7 @@
 - OS: Linux
 - nodejs
 - npm
-- php8.3+ (ldap, mysql, pgsql, cli, common, curl, fpm, intl, mbstring, opcache, readline, xml, xmlrpc, zip, readline, opcache, apcu, sqlite3)
+- php8.3+ (ldap, gd, exif, mysql, pgsql, cli, common, curl, fpm, intl, mbstring, opcache, readline, xml, xmlrpc, zip, readline, opcache, apcu, sqlite3)
 - postgresql (recommended)
 - nginx (or apache2)
 - With self signed ldap cert: ldap.conf -> 'TLS_REQCERT never' 
@@ -73,6 +73,26 @@ location /remote-gateway {
 }
 ```
 - Without a reverse proxy set `REMOTE_GATEWAY_URL=ws://HOST:8090` and `REMOTE_GATEWAY_HOST=0.0.0.0` (unencrypted, for testing only)
+- The gateway has to keep running. As a systemd service (/etc/systemd/system/spherealm-gateway.service), then `systemctl enable --now spherealm-gateway`:
+```
+[Unit]
+Description=SpheRealm remote access gateway
+After=network.target
+
+[Service]
+WorkingDirectory=/var/www/SpheRealm
+ExecStart=/usr/bin/env node gateway/server.js
+User=www-data
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+- Restart the gateway when `REMOTE_GATEWAY_KEY` changes, and run `php artisan config:cache` again if the configuration is cached.
+- Check the way to the gateway: `curl -i --http1.1 https://HOST/remote-gateway`
+    - 426: it works
+    - 502: the gateway is not running
+    - 404 or a page of the panel: the nginx block above is missing
 - guacd has to reach the computers on the network. Windows: enable Remote Desktop. MacOs: enable Screen Sharing.
 - "Import Clients" imports the group set in "Ldap Computers Group DN", or every computer of the domain when it is empty.
 

@@ -9,7 +9,8 @@ const { url, query, protocol } = root.dataset;
 const ratio = window.devicePixelRatio || 1;
 const size = () => [Math.floor(screen.clientWidth * ratio), Math.floor(screen.clientHeight * ratio)];
 
-const client = new Guacamole.Client(new Guacamole.WebSocketTunnel(url));
+const tunnel = new Guacamole.WebSocketTunnel(url);
+const client = new Guacamole.Client(tunnel);
 const display = client.getDisplay();
 const element = display.getElement();
 screen.appendChild(element);
@@ -37,6 +38,34 @@ const errors = {
     0x0303: 'The computer refused this login.',
 };
 client.onerror = (error) => finish(errors[error.code] ?? error.message ?? 'The connection failed.');
+
+// The client does not report problems of the tunnel itself: without this the page would wait forever.
+let tunnelFailed = false;
+tunnel.onerror = async () => {
+    tunnelFailed = true;
+    finish(tunnel.state === Guacamole.Tunnel.State.CONNECTING
+        ? await gatewayProblem()
+        : 'The connection to the remote access gateway was lost.');
+};
+tunnel.onstatechange = (state) => {
+    if (state === Guacamole.Tunnel.State.CLOSED && !tunnelFailed) finish('The session has ended.');
+};
+
+/** Browsers hide why a WebSocket was refused, but a plain request to the same address shows it. */
+async function gatewayProblem() {
+    let code;
+    try {
+        code = (await fetch(url.replace(/^ws/, 'http'), { cache: 'no-store', signal: AbortSignal.timeout(5000) })).status;
+    } catch {
+        return 'The remote access gateway cannot be reached.';
+    }
+    if (code === 426) { // the answer of the gateway to anything but a WebSocket
+        return 'The remote access gateway refused the connection: its REMOTE_GATEWAY_KEY differs from the key of the panel, or the login has expired.';
+    }
+    return [502, 503, 504].includes(code)
+        ? `The remote access gateway is not running on the server (HTTP ${code}).`
+        : `The web server does not forward /remote-gateway to the remote access gateway (HTTP ${code}).`;
+}
 
 client.onstatechange = (state) => {
     if (state === Guacamole.Client.State.CONNECTED) {

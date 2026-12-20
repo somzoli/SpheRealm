@@ -406,6 +406,26 @@ class ActiveDirectory
         $this->flush();
     }
 
+    /** JPEG data of the profile picture. */
+    public function photo(string $guid): ?string
+    {
+        $user = $this->user($guid);
+
+        return $user->getFirstAttribute('jpegphoto') ?: $user->getFirstAttribute('thumbnailphoto') ?: null;
+    }
+
+    /** Store an image as the profile picture, or remove the picture. */
+    public function updatePhoto(string $guid, ?string $image): void
+    {
+        $jpeg = $image === null ? null : ProfilePhoto::toJpeg($image);
+        $user = $this->user($guid);
+        // Programs read one or the other, so both hold the same picture.
+        $user->setAttribute('jpegphoto', $jpeg);
+        $user->setAttribute('thumbnailphoto', $jpeg);
+        $user->save();
+        $this->flush();
+    }
+
     private function fillUser(User $user, array $data): void
     {
         foreach (self::USER_FIELDS as $field => $attribute) {

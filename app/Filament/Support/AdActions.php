@@ -5,16 +5,21 @@ namespace App\Filament\Support;
 use App\Services\ActiveDirectory;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rules\In;
 use LdapRecord\Models\ActiveDirectory\Entry;
@@ -36,6 +41,66 @@ class AdActions
     private static function ad(): ActiveDirectory
     {
         return app(ActiveDirectory::class);
+    }
+
+    // ----------------------------------------------- Operations of a listed object
+
+    /** @return array<Action> */
+    public function forUser(): array
+    {
+        return [
+            $this->editUser(),
+            $this->resetPassword(),
+            $this->photo(),
+            $this->unlock()->visible(fn ($record) => self::canManage() && $record->locked === 'True'),
+            $this->enable()->visible(fn ($record) => self::canManage() && $record->active === 'False'),
+            $this->disable()->visible(fn ($record) => self::canManage() && $record->active === 'True'),
+            $this->groups(),
+            $this->rename(),
+            $this->move(),
+            $this->details(),
+            $this->delete(),
+        ];
+    }
+
+    /** @return array<Action> */
+    public function forGroup(): array
+    {
+        return [
+            $this->editGroup(),
+            $this->members(),
+            $this->groups(),
+            $this->rename(),
+            $this->move(),
+            $this->details(),
+            $this->delete(),
+        ];
+    }
+
+    /** @return array<Action> */
+    public function forOu(): array
+    {
+        return [
+            $this->editDescription(),
+            $this->rename(),
+            $this->move(),
+            $this->details(),
+            $this->delete(),
+        ];
+    }
+
+    /** The same operations for a page header: the first two as buttons, the others in a menu. */
+    public static function header(array $actions): array
+    {
+        return [
+            ...array_slice($actions, 0, 2),
+            ActionGroup::make(array_slice($actions, 2))
+                ->label('More')
+                ->icon('heroicon-m-chevron-down')
+                ->iconPosition('after')
+                ->color('gray')
+                ->button(),
+        ];
     }
 
     // ---------------------------------------------------------------- Create
@@ -159,6 +224,41 @@ class AdActions
                 ]),
             ])
             ->action($this->run('User updated', fn (array $data, string $guid) => self::ad()->updateUser($guid, $data)));
+    }
+
+    public function photo(): Action
+    {
+        return $this->make('photo', 'Photo', 'heroicon-o-camera')
+            ->modalHeading('Profile picture')
+            ->modalWidth('xl')
+            ->schema(function (array $arguments, $record) {
+                $current = self::ad()->photo(self::guid($arguments, $record));
+
+                return [
+                    ImageEntry::make('current')
+                        ->label('Current picture')
+                        ->state($current ? 'data:image/jpeg;base64,'.base64_encode($current) : null)
+                        ->circular()
+                        ->imageSize(120)
+                        ->visible($current !== null),
+                    FileUpload::make('photo')
+                        ->label('New picture')
+                        ->helperText('Cropped to a square and stored in the directory. JPEG, PNG or WebP, at most 10 MB.')
+                        ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                        ->maxSize(10240)
+                        ->imageEditor()
+                        ->imageEditorAspectRatios(['1:1'])
+                        ->storeFiles(false)
+                        ->required(fn (Get $get) => ! $get('remove'))
+                        ->hidden(fn (Get $get) => (bool) $get('remove')),
+                    Checkbox::make('remove')
+                        ->label('Remove the current picture')
+                        ->live()
+                        ->visible($current !== null),
+                ];
+            })
+            ->action($this->run('Profile picture updated', fn (array $data, string $guid) => self::ad()
+                ->updatePhoto($guid, empty($data['remove']) ? $data['photo']->get() : null)));
     }
 
     public function editGroup(): Action
@@ -414,6 +514,11 @@ class AdActions
             if ($table = $action->getTable()) {
                 $table->getModel()::refreshRows();
                 $livewire->flushCachedTableRecords();
+            } elseif ($livewire instanceof ViewRecord) {
+                $record::refreshRows();
+                $record::whereKey($guid)->exists()
+                    ? $record->refresh()
+                    : $action->redirect($livewire::getResource()::getUrl());
             }
         };
     }

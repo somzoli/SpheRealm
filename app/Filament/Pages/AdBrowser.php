@@ -129,7 +129,7 @@ class AdBrowser extends Page
         if (AdActions::canManage()) {
             $state = $item['disabled'] ? 'enable' : 'disable';
             $manage = match ($item['type']) {
-                'user' => ['editUser', 'resetPassword', ...($item['locked'] ? ['unlock'] : []), $state, 'groups', 'rename', 'move'],
+                'user' => ['editUser', 'resetPassword', 'photo', ...($item['locked'] ? ['unlock'] : []), $state, 'groups', 'rename', 'move'],
                 'group' => ['editGroup', 'members', 'groups', 'rename', 'move'],
                 'computer' => ['editComputer', 'resetComputer', $state, 'groups', 'move'],
                 'ou' => ['editDescription', 'rename', 'move'],
@@ -184,6 +184,11 @@ class AdBrowser extends Page
     public function editUserAction(): Action
     {
         return $this->ad()->editUser();
+    }
+
+    public function photoAction(): Action
+    {
+        return $this->ad()->photo();
     }
 
     public function editGroupAction(): Action

@@ -3,13 +3,15 @@
 namespace App\Filament\Resources\AdUsersResource\Pages;
 
 use App\Filament\Resources\AdUsersResource;
-use Filament\Actions;
+use App\Filament\Support\AdActions;
 use Filament\Resources\Pages\ViewRecord;
-use Filament\Infolists\Infolist;
 
 class ViewAdUser extends ViewRecord
 {
     protected static string $resource = AdUsersResource::class;
 
-    
+    protected function getHeaderActions(): array
+    {
+        return AdActions::header((new AdActions)->forUser());
+    }
 }

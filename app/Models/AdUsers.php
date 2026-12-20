@@ -71,12 +71,17 @@ class AdUsers extends Model
     {
         $users = User::query()->select(['*', 'msds-user-account-control-computed'])->paginate()->sortBy('name');
         foreach ($users as $user) {
-            // Store avatar
-            $avatar = (! empty($user->getFirstAttribute('jpegphoto'))) ? $user->getFirstAttribute('jpegphoto') : $user->getFirstAttribute('thumbnailPhoto');
-            $avatar_exist = !empty($avatar) ? Storage::disk('public')->exists('storage/avatars/'.$user->getFirstAttribute('samaccountname').'.jpeg') : null;
-            $avatar_local = $avatar_exist ? Storage::disk('public')->get('storage/avatars/'.$user->getFirstAttribute('samaccountname').'.jpeg') : null;
-            $avatar != $avatar_local ? Storage::disk('public')->put('storage/avatars/'.$user->getFirstAttribute('samaccountname').'.jpeg', $avatar) : null;
-            $imageurl = !empty($avatar) ? Storage::disk('public')->url('storage/avatars/'.$user->getFirstAttribute('samaccountname').'.jpeg') : null;
+            $avatar = $user->getFirstAttribute('jpegphoto') ?: $user->getFirstAttribute('thumbnailphoto');
+            $file = 'storage/avatars/'.$user->getFirstAttribute('samaccountname').'.jpeg';
+            $disk = Storage::disk('public');
+            $stored = $disk->exists($file) ? $disk->get($file) : null;
+            if ($avatar && $avatar !== $stored) {
+                $disk->put($file, $avatar);
+            } elseif (! $avatar && $stored !== null) {
+                $disk->delete($file);
+            }
+            // The hash makes browsers load a changed picture.
+            $imageurl = $avatar ? $disk->url($file).'?v='.substr(md5($avatar), 0, 8) : null;
             $data[] = [
                 'id' => $user->getConvertedGuid(),
                 'active' => $user->isEnabled() ? 'True' : 'False',
