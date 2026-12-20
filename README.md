@@ -38,10 +38,21 @@
 - On Linux permissions: chown -R www-data:www-data /clonedfolder
 - Copy .env.example as .env: cp .env.example .env
 - Edit .env properties: database section, app url
-- Init system: ./init.sh (Answer questions and check results)
+- Init system: ./init.sh (Answer questions and check results). It empties the database, so use it only once. It also installs the services.
 - Webserver webroot example: /var/www/SpheRealm/public
 
 - Sign in with the super admin created by init.sh and set up the directory under Settings
+
+## Update
+- `./deploy.sh` gets the new version from git and applies it: composer, npm, build, migrations, permissions, caches and services. The panel shows a maintenance page meanwhile, and stays in maintenance mode if a step fails.
+- `--no-pull` uses the files as they are, `--no-services` leaves the systemd services alone
+- Run it as the owner of the files (it asks for the sudo password for the services), or as root
+
+## Services
+- `./install-services.sh` installs and restarts them, init.sh and deploy.sh call it too. They run as the owner of storage/ (set `APP_USER` to change it).
+    - `spherealm-scheduler`: `php artisan schedule:work`, sends the scheduled reports
+    - `spherealm-gateway`: remote access
+- State and log: `systemctl status spherealm-scheduler spherealm-gateway`, `journalctl -u spherealm-scheduler`
 
 ## Settings
 - LDAP, email (SMTP), logging and remote access are set up in the panel, on the Settings page. "Test connection", "Send test email" and "Check" try the values of the form without saving them.
@@ -52,10 +63,7 @@
 
 ## Reporting
 - Settings, Reporting: a summary of the directory, DNS, the computers and the users of the panel, sent by email daily, weekly or monthly to any number of recipients. "Preview" shows it, "Send now" or `php artisan report:send` sends it at once.
-- The schedule needs cron. In the crontab of the web server user (`crontab -u www-data -e`):
-```
-* * * * * cd /var/www/SpheRealm && php artisan schedule:run >/dev/null 2>&1
-```
+- The schedule is run by the Laravel scheduler, as the systemd service `spherealm-scheduler` (see Services). Remove the `schedule:run` line from the crontab if you added one before.
 
 ## Active Directory administration
 - Changes need the `super_admin` role. Others can browse with the view permissions; for the AD Browser grant `View:AdBrowser` (created by `php artisan shield:generate --all`).
@@ -76,7 +84,7 @@
 The browser talks to a small gateway (`gateway/server.js`), which uses Apache Guacamole's guacd for SSH, RDP and VNC.
 - Generate and save the gateway key in the panel: Settings, Remote access
 - Start guacd: docker compose up -d
-- Start the gateway: npm run gateway (as a service in production). It reads its settings from the panel, so it needs the `php` command (or its path in `PHP_BINARY`)
+- Start the gateway: init.sh installs it as a service, for testing use npm run gateway. It reads its settings from the panel, so it needs the `php` command (or its path in `PHP_BINARY`)
 - Publish the gateway in the nginx server block of the panel, with HTTPS:
 ```
 location /remote-gateway {
@@ -89,22 +97,8 @@ location /remote-gateway {
 }
 ```
 - Without a reverse proxy set "Address for browsers" to ws://HOST:8090 and "Listens on" to 0.0.0.0 (unencrypted, for testing only)
-- The gateway has to keep running. As a systemd service (/etc/systemd/system/spherealm-gateway.service), then `systemctl enable --now spherealm-gateway`:
-```
-[Unit]
-Description=SpheRealm remote access gateway
-After=network.target
-
-[Service]
-WorkingDirectory=/var/www/SpheRealm
-ExecStart=/usr/bin/env node gateway/server.js
-User=www-data
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
-- Restart the gateway after changing its settings.
+- The gateway has to keep running: it is the systemd service `spherealm-gateway` (see Services)
+- Restart the gateway after changing its settings: systemctl restart spherealm-gateway
 - Check the way to the gateway with the "Check" button of the settings, or: `curl -i --http1.1 https://HOST/remote-gateway`
     - 426: it works
     - 502: the gateway is not running

@@ -1,0 +1,14 @@
+[Unit]
+Description=SpheRealm scheduler (reports)
+After=network-online.target postgresql.service mariadb.service mysql.service
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=@PHP@ artisan schedule:work
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

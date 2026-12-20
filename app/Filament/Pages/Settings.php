@@ -321,7 +321,7 @@ class Settings extends Page
                 TextEntry::make('report_scheduler')->label('Scheduler')->badge()
                     ->state(fn () => Report::isSchedulerRunning() ? 'Running' : 'Not running')
                     ->color(fn (string $state) => $state === 'Running' ? 'success' : 'danger')
-                    ->helperText(fn () => Report::isSchedulerRunning() ? null : 'Nothing is sent without it. Add to the crontab of the web server user: * * * * * cd '.base_path().' && php artisan schedule:run >/dev/null 2>&1'),
+                    ->helperText(fn () => Report::isSchedulerRunning() ? null : 'Nothing is sent without it. Install it on the server with '.base_path('install-services.sh').', or look at: systemctl status spherealm-scheduler'),
             ]),
         ];
     }

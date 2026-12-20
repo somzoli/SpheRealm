@@ -1,0 +1,16 @@
+[Unit]
+Description=SpheRealm remote access gateway
+After=network-online.target postgresql.service mariadb.service mysql.service docker.service
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+Environment=PHP_BINARY=@PHP@
+ExecStart=@NODE@ gateway/server.js
+# Without a gateway key it stops, and tries again until one is saved in the panel.
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -135,7 +135,7 @@ class Report
         };
     }
 
-    /** Whether cron has started the scheduler in the last minutes. */
+    /** Whether the scheduler (spherealm-scheduler.service) has run in the last minutes. */
     public static function isSchedulerRunning(): bool
     {
         return Cache::has(self::SCHEDULER_SEEN);
