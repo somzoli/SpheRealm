@@ -23,7 +23,7 @@ SOURCE = Path(__file__).resolve().parents[2] / 'agent'
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SOURCE))
 
-from spherealm import api, screen, shell, update  # noqa: E402
+from spherealm import api, screen, service, shell, update  # noqa: E402
 from spherealm.ops import OPS, certificates, files, processes  # noqa: E402
 from spherealm.remote import helper, keys  # noqa: E402
 from spherealm.shell import OpError  # noqa: E402
@@ -146,6 +146,16 @@ class PowerShellTest(unittest.TestCase):
             shell.powershell('Get-Process -Name nothing -ErrorAction SilentlyContinue')
         script = base64.b64decode(run.call_args.args[-1]).decode('utf-16-le')
         self.assertTrue(script.rstrip().endswith('\nexit 0'))
+
+    def test_service_of_windows_is_started_stopped_and_removed(self):
+        with mock.patch.multiple(service, LINUX=False, MACOS=False, WINDOWS=True), mock.patch.object(shell, 'run', return_value='') as run, \
+                mock.patch('builtins.print'):
+            service._start()
+            service._stop()
+            service.uninstall()
+        given = [json.loads(call.kwargs['data']) for call in run.call_args_list]
+        self.assertEqual(4, len(given))
+        self.assertEqual({'task': service.TASK, 'script': str(service.BASE / 'run.ps1')}, given[0])
 
 
 class FilesTest(unittest.TestCase):

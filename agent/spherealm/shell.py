@@ -61,7 +61,7 @@ exit 0
 '''
 
 
-def powershell(script: str, timeout: float = 60, **args):
+def powershell(script: str, /, timeout: float = 60, **args):
     """Result of a script as JSON. The arguments are in $in, read from the standard input, so they cannot become part of the script."""
     encoded = base64.b64encode((PROLOGUE + script + EPILOGUE).encode('utf-16-le')).decode()
     output = run(
