@@ -129,7 +129,7 @@ A program on the computers that connects to the panel, so no port has to be open
 
 ### Remote control
 - Windows: also shows the login screen and the questions of User Account Control. Ctrl+Alt+Del only works if the policy "Disable or enable software Secure Attention Sequence" allows it for services.
-- MacOs: somebody at the Mac has to turn on the Python of the agent in System Settings, Privacy & Security, under Screen Recording and Accessibility. The page tells its exact path. MacOs asks again after an update of Python. The login screen cannot be shown, use Desktop (VNC) there.
+- MacOs: somebody at the Mac has to turn on SpheRealmAgent in System Settings, Privacy & Security, under Screen Recording and Accessibility. The page tells its exact path. MacOs asks again after an update of Python. An entry called python3.14 is from an earlier version of the agent and can be removed. The login screen cannot be shown, use Desktop (VNC) there.
 - Linux: needs an Xorg session and libXtst (`apt install libxtst6`). Wayland does not let programs see or control the screen, and a server has no desktop: use Terminal (SSH).
 - Characters are typed as text, so the keyboard layouts may differ. What is typed is not written to any log.
 - After updating the panel restart the gateway (deploy.sh does it), then the agents update themselves.
@@ -144,7 +144,7 @@ A program on the computers that connects to the panel, so no port has to be open
 
 ### Good to know
 - guacd has to reach the tunnels of the gateway. With the docker-compose.yml of the panel it runs on the network of the server: run `docker compose up -d` again after updating from an earlier version. With Docker Desktop use `docker compose up -d guacd-desktop` and set "This server for guacd" to host.docker.internal.
-- MacOs: the folders of the users need Full Disk Access for the Python of the agent (see README.txt in the installer), and MacOs may refuse to trust a root certificate without somebody at the computer.
+- MacOs: the folders of the users need Full Disk Access for SpheRealmAgent (see README.txt in the installer), and MacOs may refuse to trust a root certificate without somebody at the computer.
 
 ## Test Commands
 - Unit and feature tests: php artisan test

@@ -23,7 +23,7 @@ SOURCE = Path(__file__).resolve().parents[2] / 'agent'
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SOURCE))
 
-from spherealm import api, screen, service, shell, update  # noqa: E402
+from spherealm import api, paths, screen, service, shell, update  # noqa: E402
 from spherealm.ops import OPS, certificates, files, processes  # noqa: E402
 from spherealm.remote import helper, keys  # noqa: E402
 from spherealm.shell import OpError  # noqa: E402
@@ -348,6 +348,32 @@ class UpdateTest(unittest.TestCase):
         self.start()
         self.assertEqual(('2', '3'), self.versions())
         self.assertTrue(update.is_trying())
+
+
+@unittest.skipUnless(sys.platform == 'darwin', 'Only macOS lists programs by the name of their file')
+class ProgramNameTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.base = Path(folder.name).resolve()
+        self.bin = self.base / 'runtimes/3/python/bin'
+        self.bin.mkdir(parents=True)
+        (self.bin / 'python3.14').write_text('#!/bin/sh\necho works\n')
+        (self.bin / 'python3.14').chmod(0o755)
+        (self.bin / 'python3').symlink_to('python3.14')
+
+    def test_the_file_gets_the_name_of_the_agent_once(self):
+        with mock.patch.object(paths, 'BASE', self.base):
+            self.assertTrue(paths.name_program(str(self.bin / 'python3')))
+            self.assertFalse(paths.name_program(str(self.bin / 'python3')))
+        self.assertEqual('SpheRealmAgent', (self.bin / 'python3').resolve().name)
+        self.assertEqual({'SpheRealmAgent', 'python3', 'python3.14'}, {path.name for path in self.bin.iterdir()})
+        self.assertEqual('works\n', subprocess.run([str(self.bin / 'python3')], capture_output=True, text=True).stdout)
+
+    def test_a_python_that_is_not_of_the_agent_is_left_alone(self):
+        with mock.patch.object(paths, 'BASE', self.base / 'other'):
+            self.assertFalse(paths.name_program(str(self.bin / 'python3')))
+        self.assertFalse((self.bin / 'python3.14').is_symlink())
 
 
 if __name__ == '__main__':

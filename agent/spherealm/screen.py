@@ -185,7 +185,7 @@ class Helper:
             self.process = notice.start(self.desktop, self.command(), system=True)
 
     def _launch_agent(self) -> None:
-        """As a job of the user: then macOS asks for the permissions of this Python, not of /bin/sh."""
+        """As a job of the user: then macOS asks for the permissions of SpheRealmAgent, not of /bin/sh."""
         arguments = ''.join(f'<string>{escape(part)}</string>' for part in self.command())
         write(self.plist, f'''<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

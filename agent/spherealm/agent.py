@@ -14,10 +14,10 @@ import time
 
 from . import update
 from .api import Api, ApiError, require_tls, tls
-from .notice import REFRESH, Notice
+from .notice import REFRESH, Notice, command
 from .ops import OPS, files
 from .ops.system import addresses, os_name
-from .paths import DATA, WINDOWS, load_config, read_versions, save_config
+from .paths import DATA, WINDOWS, load_config, name_program, read_versions, save_config
 from .screen import Screen, clean_up, secure_attention
 from .shell import OpError
 from .ws import BINARY, TEXT, Closed, WebSocket
@@ -309,6 +309,13 @@ def run() -> int:
         os.umask(0o022)
     handler = logging.handlers.RotatingFileHandler(DATA / 'agent.log', maxBytes=5_000_000, backupCount=3, encoding='utf-8')
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[handler])
+    try:
+        if name_program():
+            logging.shutdown()
+            program = command('run')
+            os.execv(program[0], program)  # the same process, under its new name
+    except OSError as error:
+        log.warning('The agent keeps the name of Python: %s', error)
     log.info('Started, version %s with Python %s', *read_versions())
     clean_up()
     try:
