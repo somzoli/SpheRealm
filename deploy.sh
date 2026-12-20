@@ -102,6 +102,9 @@ main() {
     artisan up
     DOWN=0
 
+    step "Android app"
+    artisan agents:android --if-changed || echo "The Android app was not built, the panel works without it. See Android in README.md."
+
     if [ "$services" = 1 ]; then
         step "Services"
         ./install-services.sh || fail "The panel is updated, but its services are not. Fix the problem above and run ./install-services.sh"

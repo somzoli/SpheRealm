@@ -10,6 +10,7 @@ use App\Models\Settings as SettingsModel;
 use App\Services\ActiveDirectory;
 use App\Services\AgentPackages;
 use App\Services\Agents;
+use App\Services\AndroidBuilder;
 use App\Services\AppSettings;
 use App\Services\RemoteAccess;
 use App\Services\Report;
@@ -312,6 +313,24 @@ class Settings extends Page
                 TextInput::make('agent_notice')->label('Notice on the computer')->maxLength(200)->columnSpanFull()
                     ->helperText('Shown on top of the screen while somebody is connected, with the name of the administrator. It cannot be turned off.'),
             ]),
+            $this->section('Android app', 'Built and signed on this server, from android/ of this version of the panel.')
+                ->key('android')
+                ->headerActions([
+                    Action::make('buildAndroid')->label('Build now')->icon('heroicon-o-wrench-screwdriver')->color('gray')
+                        ->visible(fn () => AdActions::canManage())
+                        ->disabled(fn (AndroidBuilder $builder) => $builder->problems() || in_array($builder->status()['state'] ?? null, ['queued', 'building']))
+                        ->action(function (AndroidBuilder $builder) {
+                            $builder->request();
+                            Log::info('Android build requested', ['by' => auth()->user()->name]);
+                            Notification::make()->title('The build starts within a minute')->body('It takes a few minutes, the first one longer.')->success()->send();
+                        }),
+                ])
+                ->schema([
+                    View::make('filament.settings.android')->columnSpanFull()->viewData(fn (AndroidBuilder $builder) => [
+                        'builder' => $builder, 'built' => $builder->built(), 'key' => $builder->key(), 'status' => $builder->status(),
+                        'problems' => $builder->problems(), 'source' => $builder->sourceVersion(),
+                    ]),
+                ]),
             $this->section('Updates', 'Every agent brings its own Python, so nothing has to be installed on the computers.')
                 ->key('agent-updates')
                 ->headerActions([

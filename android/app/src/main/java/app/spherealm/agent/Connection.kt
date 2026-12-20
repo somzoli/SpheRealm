@@ -33,6 +33,7 @@ class Connection(
     private var retry: ScheduledFuture<*>? = null
     private var wait = 1L
     private var connectedAt = 0L
+    private var state: State? = null
 
     fun start() {
         onThread { connect() }
@@ -81,7 +82,8 @@ class Connection(
     private fun connect() {
         retry?.cancel(false)
         retry = null
-        onState(State.CONNECTING)
+        // While it is offline the user is not told about every try.
+        if (state != State.OFFLINE && state != State.REMOVED) show(State.CONNECTING)
         try {
             val gateway = Api.checkIn(identity, device.name).getString("gateway")
             if (!isEncrypted(gateway)) throw IOException("The address of the gateway is not encrypted.")
@@ -95,8 +97,13 @@ class Connection(
         }
     }
 
+    private fun show(new: State) {
+        state = new
+        onState(new)
+    }
+
     private fun later(state: State) {
-        onState(state)
+        show(state)
         retry?.cancel(false)
         retry = thread.schedule({ onThread { connect() } }, wait * 1000 + Random.nextLong(wait * 1000), TimeUnit.MILLISECONDS)
         wait = minOf(wait * 2, 60)
@@ -109,6 +116,7 @@ class Connection(
         endSessions()
         // Two copies of one device push each other out. That must not become a race.
         if (connectedAt != 0L && System.nanoTime() - connectedAt > 60_000_000_000) wait = 1
+        if (why == REMOVED) wait = 1 // the panel says it at the next try
         connectedAt = 0
         later(State.OFFLINE)
     }
@@ -154,7 +162,7 @@ class Connection(
         override fun onOpen(webSocket: WebSocket, response: Response) = onThread {
             if (webSocket === socket) {
                 connectedAt = System.nanoTime()
-                onState(State.CONNECTED)
+                show(State.CONNECTED)
             }
         }
 
@@ -180,5 +188,6 @@ class Connection(
 
     private companion object {
         const val TAG = "SpheRealm"
+        const val REMOVED = "Removed in the panel" // gateway/agents.js
     }
 }

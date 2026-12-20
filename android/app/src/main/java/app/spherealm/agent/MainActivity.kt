@@ -24,6 +24,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        actionBar?.hide() // the name is on the screen
         val space = (24 * resources.displayMetrics.density).toInt()
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

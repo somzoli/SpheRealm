@@ -68,12 +68,16 @@ class AgentPackages
         return $this->agent = ['version' => $version, 'file' => $path, 'sha256' => hash_file('sha256', $path)];
     }
 
-    /** The app for Android. The file is missing until somebody has built it. */
+    /** The app for Android: the one built on this server, or one copied here by hand. */
     public function android(): array
     {
         $file = config('agent.android_app');
+        $built = app(AndroidBuilder::class)->built();
 
-        return ['version' => trim(file_get_contents(config('agent.android_source').'/VERSION')), 'file' => is_file($file) ? $file : null];
+        return [
+            'version' => $built['version'] ?? trim(file_get_contents(config('agent.android_source').'/VERSION')),
+            'file' => is_file($file) ? $file : null,
+        ];
     }
 
     /** @return array{version: string, file: string, sha256: string} | null */

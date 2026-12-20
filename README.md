@@ -149,12 +149,15 @@ A program on the computers that connects to the panel, so no port has to be open
 
 ### Android
 An app for phones and tablets (Android 8 or later, source in `android/`). This first version enrolls the device, shows in the panel whether it is connected, and tells about it: model, system, security update, battery, memory, storage, network. It cannot control the device or show its screen.
-- Build it: `cd android && ./gradlew assembleRelease`, with JDK 17 and the Android SDK 35. Sign it with a key of your own, set in `android/keystore.properties` (storeFile, storePassword, keyAlias, keyPassword). Keep the key: Android only updates the app if the new version has the same one.
-- Copy it to `storage/app/agents/spherealm-agent.apk` on the server (or set AGENT_ANDROID_APP), so phones can download it.
+- The panel builds and signs it. The server needs Java 17 or later (`apt install openjdk-17-jdk-headless`), x86-64 Linux (Google has no build tools for ARM), about 2 GB of free memory for the build and 3 GB of disk.
+- Once: `php artisan agents:android --setup` downloads the Android SDK from Google to `storage/app/agents/android/sdk` and accepts its licenses (it asks first). Other places: AGENT_ANDROID_SDK, AGENT_ANDROID_JAVA_HOME, AGENT_ANDROID_GRADLE_HOME.
+- `php artisan agents:android` builds it, or "Build now" in Settings, Agents, Android app (runs in the scheduler within a minute). deploy.sh builds it when its source changed; if something is missing it only warns. The first build downloads Gradle and its packages (about 1 GB).
+- The first build creates the signing key: `storage/app/agents/android/signing.p12` and its password in `signing.json`. Back up both. Phones only install updates signed with the same key: if it is lost, the build stops, and `--new-key` makes a new one, after which every phone has to remove the app and be connected again.
+- Building it by hand also works (`cd android && ./gradlew assembleRelease`, signed with `android/keystore.properties`), then copy it to `storage/app/agents/spherealm-agent.apk`, or set AGENT_ANDROID_APP.
 - Settings, Agents, "Connect Android" makes a QR code. The page it opens installs the app and connects it. The app asks before it connects, and can disconnect itself.
 - A certificate of an own authority has to be installed on the phone first (Settings, Security, Install a certificate). "Certificate to trust" is not used by phones.
 - The user gets a notification with the name of the administrator while somebody is connected. If notifications are off, the administrator is told.
-- Updates are installed by hand: the settings show which devices have an old version.
+- Updates are installed by hand from the same page: the settings show which devices have an old version.
 - Allow running in the background (button in the app), otherwise Android may end the connection to save the battery.
 
 ## Test Commands

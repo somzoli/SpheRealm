@@ -5,12 +5,21 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// The panel reads the same file to tell which phones are out of date.
-val version = rootProject.file("VERSION").readText().trim()
+// The panel gives the version with a hash of the source, so it knows which phones are out of date.
+val release = rootProject.file("VERSION").readText().trim()
+val version = (findProperty("spherealm.version") as String?) ?: release
 
-// storeFile, storePassword, keyAlias, keyPassword. Every version has to be signed with the same key.
+// Every version has to be signed with the same key. The panel makes one and passes it in the
+// environment; by hand: keystore.properties with storeFile, storePassword, keyAlias, keyPassword.
 val signing = Properties().apply {
     rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    System.getenv("SPHEREALM_KEYSTORE")?.let {
+        val password = System.getenv("SPHEREALM_KEY_PASSWORD")
+        setProperty("storeFile", it)
+        setProperty("storePassword", password)
+        setProperty("keyAlias", "spherealm")
+        setProperty("keyPassword", password)
+    }
 }
 
 android {
@@ -22,7 +31,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionName = version
-        versionCode = version.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+        versionCode = release.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
     }
     signingConfigs {
         if (!signing.isEmpty) create("release") {
