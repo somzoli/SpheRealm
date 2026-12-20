@@ -1,10 +1,11 @@
 import Guacamole from 'guacamole-common-js';
+import { areaBetween, findDisplays } from './displays.js';
 
 const root = document.getElementById('console');
 const screen = document.getElementById('screen');
 const status = document.getElementById('status');
 const message = document.getElementById('message');
-const { url, query, protocol } = root.dataset;
+const { url, query, protocol, client: computer } = root.dataset;
 
 const ratio = window.devicePixelRatio || 1;
 const size = () => [Math.floor(screen.clientWidth * ratio), Math.floor(screen.clientHeight * ratio)];
@@ -13,7 +14,11 @@ const tunnel = new Guacamole.WebSocketTunnel(url);
 const client = new Guacamole.Client(tunnel);
 const display = client.getDisplay();
 const element = display.getElement();
-screen.appendChild(element);
+// Cuts the chosen display out of the picture.
+const viewport = document.createElement('div');
+viewport.id = 'viewport';
+viewport.appendChild(element);
+screen.appendChild(viewport);
 
 let failed = false;
 function finish(text) {
@@ -76,14 +81,139 @@ client.onstatechange = (state) => {
     }
 };
 
+/** The part of the picture to show: one display, or everything. */
+function visibleArea() {
+    const all = { x: 0, y: 0, width: display.getWidth(), height: display.getHeight() };
+    // Areas belong to one arrangement of the displays: after a change everything is shown.
+    return (!picking && displays.size === pictureSize() && displays.areas?.[displays.shown - 1]) || all;
+}
+
 function fit() {
-    const width = display.getWidth();
-    const height = display.getHeight();
-    if (width && height) {
-        display.scale(Math.min(screen.clientWidth / width, screen.clientHeight / height, protocol === 'vnc' ? 1 : 1 / ratio));
+    const area = visibleArea();
+    if (area.width && area.height) {
+        const scale = Math.min(screen.clientWidth / area.width, screen.clientHeight / area.height, protocol === 'vnc' ? 1 : 1 / ratio);
+        display.scale(scale);
+        viewport.style.width = `${area.width * scale}px`;
+        viewport.style.height = `${area.height * scale}px`;
+        // Guacamole.Mouse follows offsets but not transforms.
+        element.style.left = `${-area.x * scale}px`;
+        element.style.top = `${-area.y * scale}px`;
     }
+    updateDisplayButtons();
 }
 display.onresize = fit;
+
+// Displays of a Mac (VNC). The choice is remembered for each computer in the browser.
+const displayButtons = [...document.querySelectorAll('#displays [data-display]')];
+const adjustButton = document.getElementById('adjust-display');
+const picker = document.getElementById('picker');
+const pickerBox = document.getElementById('picker-box');
+const storageKey = `console.displays.${computer}`;
+let picking = false;
+let displays = { shown: 0 }; // 0: all of them
+if (protocol === 'vnc') {
+    try {
+        displays = JSON.parse(localStorage.getItem(storageKey)) ?? displays;
+    } catch {
+        // Storage is turned off or damaged: start with all displays.
+    }
+}
+
+function pictureSize() {
+    return `${display.getWidth()}x${display.getHeight()}`;
+}
+
+function saveDisplays() {
+    try {
+        localStorage.setItem(storageKey, JSON.stringify(displays));
+    } catch {
+        // Not remembered, but it works until the page is closed.
+    }
+}
+
+function updateDisplayButtons() {
+    const shown = displays.size === pictureSize() && displays.areas?.[displays.shown - 1] ? displays.shown : 0;
+    displayButtons.forEach((button) => button.setAttribute('aria-pressed', String(Number(button.dataset.display) === shown)));
+    adjustButton.hidden = !shown && !picking;
+    adjustButton.textContent = picking ? 'Cancel' : 'Adjust';
+}
+
+function showDisplay(number) {
+    if (!display.getWidth() || !display.getHeight()) return;
+    picking = false;
+    picker.hidden = true;
+    if (number && (displays.size !== pictureSize() || !displays.adjusted)) {
+        const canvas = display.flatten();
+        const areas = findDisplays(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height));
+        displays = { size: pictureSize(), areas: areas ?? [] };
+    }
+    displays.shown = number;
+    if (number && !displays.areas[number - 1]) {
+        pick();
+    } else {
+        saveDisplays();
+        fit();
+    }
+}
+
+/** Show everything and let the user draw around the display. */
+function pick() {
+    picking = true;
+    keyboard.reset();
+    picker.querySelector('p').textContent = `Draw a rectangle around display ${displays.shown}. Esc: cancel`;
+    pickerBox.hidden = true;
+    picker.hidden = false;
+    fit();
+}
+
+function cancelPick() {
+    picking = false;
+    picker.hidden = true;
+    if (!displays.areas[displays.shown - 1]) displays.shown = 0;
+    fit();
+}
+
+displayButtons.forEach((button) => button.addEventListener('click', () => showDisplay(Number(button.dataset.display))));
+adjustButton.addEventListener('click', () => (picking ? cancelPick() : pick()));
+
+let corner = null;
+picker.addEventListener('pointerdown', (event) => {
+    event.preventDefault(); // keeps the focus where the keyboard is read
+    picker.setPointerCapture(event.pointerId);
+    corner = { x: event.clientX, y: event.clientY };
+});
+picker.addEventListener('pointermove', (event) => {
+    if (!corner) return;
+    const bounds = picker.getBoundingClientRect();
+    pickerBox.style.left = `${Math.min(corner.x, event.clientX) - bounds.left}px`;
+    pickerBox.style.top = `${Math.min(corner.y, event.clientY) - bounds.top}px`;
+    pickerBox.style.width = `${Math.abs(corner.x - event.clientX)}px`;
+    pickerBox.style.height = `${Math.abs(corner.y - event.clientY)}px`;
+    pickerBox.hidden = false;
+});
+picker.addEventListener('pointercancel', () => {
+    corner = null;
+    pickerBox.hidden = true;
+});
+picker.addEventListener('pointerup', (event) => {
+    if (!corner) return;
+    const bounds = viewport.getBoundingClientRect();
+    const point = ({ x, y }) => ({ x: (x - bounds.left) / display.getScale(), y: (y - bounds.top) / display.getScale() });
+    const area = areaBetween(point(corner), point({ x: event.clientX, y: event.clientY }), display.getWidth(), display.getHeight());
+    corner = null;
+    pickerBox.hidden = true;
+    if (!area) return; // only a click: try again
+
+    if (displays.size !== pictureSize()) {
+        displays = { shown: displays.shown, size: pictureSize(), areas: [] };
+    }
+    displays.areas[displays.shown - 1] = area;
+    displays.adjusted = true;
+    picking = false;
+    picker.hidden = true;
+    saveDisplays();
+    fit();
+});
 
 let timer;
 function resize() {
@@ -103,6 +233,10 @@ touch.onEach(['mousedown', 'mousemove', 'mouseup'], (event) => client.sendMouseS
 const keyboard = new Guacamole.Keyboard(document);
 keyboard.onkeydown = (keysym) => {
     if (failed) return true;
+    if (picking) {
+        if (keysym === 0xff1b) cancelPick();
+        return false;
+    }
     client.sendKeyEvent(1, keysym);
     return false;
 };

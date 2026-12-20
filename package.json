@@ -4,7 +4,8 @@
     "scripts": {
         "dev": "vite",
         "build": "vite build",
-        "gateway": "node gateway/server.js"
+        "gateway": "node gateway/server.js",
+        "test": "node --test tests/js/*.test.js"
     },
     "devDependencies": {
         "@tailwindcss/forms": "^0.5.7",

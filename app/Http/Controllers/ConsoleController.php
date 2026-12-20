@@ -20,6 +20,7 @@ class ConsoleController extends Controller
 
         return response()->view('console', [
             'name' => $session['name'],
+            'client' => $session['client'],
             'protocol' => $session['connection']['type'],
             'url' => config('remote.url') ?: $default,
             'query' => $remote->gatewayQuery($session['connection']),

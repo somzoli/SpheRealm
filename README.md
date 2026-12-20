@@ -105,10 +105,12 @@ location /remote-gateway {
     - 404 or a page of the panel: the nginx block above is missing
 - "Which port?" in the same place explains every port and the commands to look them up.
 - guacd has to reach the computers on the network. Windows: enable Remote Desktop. MacOs: enable Screen Sharing.
+- MacOs with two displays: "All displays", "Display 1" and "Display 2" in the console choose what is shown. The Mac does not tell where its displays are, so they are looked for in the picture; if that is wrong, press "Adjust" and draw around the display. The choice is remembered in the browser for each computer.
 - "Import Clients" imports the group set in "Computers group DN", or every computer of the domain when it is empty.
 
 ## Test Commands
 - Unit and feature tests: php artisan test
+- JavaScript tests: npm test
 - The Active Directory tests write to the directory and only run with AD_TEST=1. Use a throwaway domain controller, never production.
 - DB connection test
 ``php artisan db:monitor ``
