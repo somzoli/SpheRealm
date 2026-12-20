@@ -1,0 +1,120 @@
+// <spherealm-agent>: manages a computer through its agent.
+import { Connection } from './agent/connection.js';
+import { button, h } from './agent/ui.js';
+import * as views from './agent/views.js';
+
+const TABS = {
+    overview: 'Overview', processes: 'Processes', services: 'Services', logs: 'Logs',
+    files: 'Files', certificates: 'Certificates', settings: 'Settings',
+};
+
+class SpheRealmAgent extends HTMLElement {
+    connectedCallback() {
+        this.status = h('div', { className: 'sa-status', role: 'status' });
+        this.message = h('div', { className: 'sa-message', role: 'alert', hidden: true });
+        this.tabs = h('div', { className: 'sa-tabs', role: 'tablist', onkeydown: (event) => this.#arrows(event) }, Object.entries(TABS).map(([name, label]) => h('button', {
+            type: 'button', role: 'tab', id: `sa-tab-${name}`, 'aria-controls': 'sa-panel', onclick: () => this.#show(name),
+        }, label)));
+        this.panel = h('div', { id: 'sa-panel', className: 'sa-panel', role: 'tabpanel' });
+        this.replaceChildren(this.status, this.tabs, this.message, this.panel);
+        this.#open();
+    }
+
+    disconnectedCallback() {
+        this.gone = true;
+        this.view?.stop?.();
+        this.connection?.close();
+    }
+
+    async #open() {
+        this.gone = false;
+        this.message.hidden = true;
+        this.status.replaceChildren('Connecting…');
+        this.connection = new Connection({
+            opened: (notice) => {
+                this.status.replaceChildren(h('span', { className: 'sa-good' }, '● Connected'), ' ', {
+                    shown: 'The user of the computer sees a notice about it.',
+                    nobody: 'Nobody is logged in on the screen of the computer, so there is no notice.',
+                }[notice] ?? h('span', { className: 'sa-bad' }, notice));
+                this.#show(TABS[location.hash.slice(1)] ? location.hash.slice(1) : 'overview');
+            },
+            closed: (reason) => {
+                this.view?.stop?.();
+                this.status.replaceChildren(h('span', { className: 'sa-bad' }, '● Disconnected'), ` ${reason || 'The connection was lost.'} `, button('Connect again', () => this.#open()));
+            },
+        });
+        try {
+            const url = await (await this.#page()).call('connection');
+            if (!this.gone) this.connection.open(url);
+        } catch {
+            this.status.replaceChildren(h('span', { className: 'sa-bad' }, 'The panel does not answer. '), button('Try again', () => this.#open()));
+        }
+    }
+
+    /** The Livewire component of the page. This script may run before Livewire has started. */
+    async #page() {
+        for (let tries = 0; tries < 100; tries++) {
+            const page = window.Livewire?.find(this.closest('[wire\\:id]')?.getAttribute('wire:id'));
+            if (page) return page;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        throw new Error('Livewire did not start.');
+    }
+
+    async #show(name) {
+        this.view?.stop?.();
+        this.message.hidden = true;
+        for (const tab of this.tabs.children) {
+            const active = tab.id === `sa-tab-${name}`;
+            tab.setAttribute('aria-selected', active);
+            tab.tabIndex = active ? 0 : -1;
+        }
+        this.panel.setAttribute('aria-labelledby', `sa-tab-${name}`);
+        history.replaceState(history.state, '', `#${name}`);
+
+        const view = this.view = views[name]({
+            computer: this.dataset.computer,
+            call: (op, args) => this.connection.call(op, args),
+            run: (work) => this.#run(work),
+            say: (text) => this.#say(text),
+        });
+        view.element.hidden = true;
+        const waiting = h('p', { className: 'sa-note' }, 'Loading…');
+        this.panel.replaceChildren(waiting, view.element);
+        await this.#run(() => view.load());
+        if (this.view === view) {
+            waiting.remove();
+            view.element.hidden = false;
+        } else {
+            view.stop?.(); // another tab was opened meanwhile
+        }
+    }
+
+    async #run(work) {
+        try {
+            await work();
+        } catch (error) {
+            this.#say(error.message, true);
+        }
+    }
+
+    #say(text, problem = false) {
+        clearTimeout(this.timer);
+        this.message.textContent = text;
+        this.message.classList.toggle('sa-problem', problem);
+        this.message.hidden = false;
+        if (!problem) this.timer = setTimeout(() => (this.message.hidden = true), 5000);
+    }
+
+    #arrows({ key }) {
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[key];
+        const tabs = [...this.tabs.children];
+        if (step) {
+            const next = tabs.at((tabs.indexOf(document.activeElement) + step) % tabs.length);
+            next.focus();
+            next.click();
+        }
+    }
+}
+
+if (!customElements.get('spherealm-agent')) customElements.define('spherealm-agent', SpheRealmAgent);

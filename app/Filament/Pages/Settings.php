@@ -4,8 +4,12 @@ namespace App\Filament\Pages;
 
 use App\Filament\Support\AdActions;
 use App\Mail\ReportMail;
+use App\Models\Agent;
+use App\Models\Client;
 use App\Models\Settings as SettingsModel;
 use App\Services\ActiveDirectory;
+use App\Services\AgentPackages;
+use App\Services\Agents;
 use App\Services\AppSettings;
 use App\Services\RemoteAccess;
 use App\Services\Report;
@@ -13,6 +17,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
@@ -26,12 +31,15 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use LdapRecord\Connection;
 use RuntimeException;
 use Throwable;
@@ -132,6 +140,7 @@ class Settings extends Page
                     Tab::make('Email')->key('mail', isInheritable: false)->icon('heroicon-o-envelope')->schema($this->mailSections()),
                     Tab::make('Logging')->key('log', isInheritable: false)->icon('heroicon-o-document-text')->schema($this->logSections()),
                     Tab::make('Remote access')->key('remote', isInheritable: false)->icon('heroicon-o-computer-desktop')->schema($this->remoteSections()),
+                    Tab::make('Agents')->key('agent', isInheritable: false)->icon('heroicon-o-cpu-chip')->schema($this->agentSections()),
                     Tab::make('Reporting')->key('report', isInheritable: false)->icon('heroicon-o-chart-bar')->schema($this->reportSections()),
                 ]),
             ]);
@@ -260,6 +269,8 @@ class Settings extends Page
                     $this->port('remote_gateway_port'),
                     $this->address('remote_guacd_host', 'guacd address'),
                     $this->port('remote_guacd_port', 'guacd port'),
+                    $this->address('remote_tunnel_host', 'This server for guacd')
+                        ->helperText('guacd connects here to reach computers with an agent. 127.0.0.1, or host.docker.internal with Docker Desktop'),
                 ]),
             $this->section('Computers', 'How computers are found.')->schema([
                 TextInput::make('dns_server')->label('DNS server')->ip()
@@ -273,6 +284,143 @@ class Settings extends Page
                     ->helperText('Needed when the computers use self-signed certificates.'),
             ]),
         ];
+    }
+
+    private function agentSections(): array
+    {
+        return [
+            $this->section('Agents', 'A program on the computers that connects to the panel on port 443. No port has to be open on the computer.')
+                ->key('agents')
+                ->headerActions([$this->downloadAgentAction()])
+                ->schema([
+                    View::make('filament.settings.agents')->columnSpanFull()->viewData(fn () => ['agents' => Agent::with('client')->get()->sortBy('client.name')]),
+                ]),
+            $this->section('Connection', 'Put into the installers. Change the address only while the old one works too.')->schema([
+                TextInput::make('agent_url')->label('Address of the panel for agents')->maxLength(255)->columnSpanFull()
+                    ->regex('#^(https://[^\s/]+|http://(127\.0\.0\.1|localhost)(:\d+)?)/?$#')
+                    ->validationMessages(['regex' => 'An https:// address is needed, without a path.'])
+                    ->placeholder(fn () => request()->getSchemeAndHttpHost())
+                    ->helperText('Empty: the address the panel is opened with'),
+                Textarea::make('agent_ca')->label('Certificate to trust (PEM)')->rows(4)->columnSpanFull()
+                    ->rule(fn () => function (string $attribute, mixed $value, Closure $fail) {
+                        if (@openssl_x509_read($value) === false) {
+                            $fail('This is not a PEM certificate.');
+                        }
+                    })
+                    ->helperText('Only needed when the computers do not know who issued the certificate of the panel: an own authority, or a self-signed certificate.'),
+                TextInput::make('agent_notice')->label('Notice on the computer')->maxLength(200)->columnSpanFull()
+                    ->helperText('Shown on top of the screen while somebody is connected, with the name of the administrator. It cannot be turned off.'),
+            ]),
+            $this->section('Updates', 'Every agent brings its own Python, so nothing has to be installed on the computers.')
+                ->key('agent-updates')
+                ->headerActions([
+                    $this->testAction('updateAgentPackages', 'Check for updates', function () {
+                        set_time_limit(600);
+
+                        return implode("\n", app(AgentPackages::class)->updateRuntimes());
+                    })->icon('heroicon-o-arrow-path'),
+                    Action::make('updateAgents')->label('Update the computers')->icon('heroicon-o-arrow-up-circle')->color('gray')
+                        ->visible(fn () => AdActions::canManage())
+                        ->requiresConfirmation()
+                        ->modalDescription('Every connected agent that is not up to date starts again with the new version. Those in use wait for the end of the session.')
+                        ->action(fn () => $this->updateAgents(Agent::all())),
+                ])
+                ->schema([
+                    Select::make('agent_python')->label('Python of the agents')->required()->selectablePlaceholder(false)
+                        ->options(array_combine(AgentPackages::PYTHONS, AgentPackages::PYTHONS)),
+                    TextEntry::make('agent_version')->label('Agent')->state(fn () => app(AgentPackages::class)->agent()['version'])
+                        ->helperText('Comes with the panel, deploy.sh brings the new one.'),
+                    Toggle::make('agent_update_packages')->label('Update the agents on this server')->columnSpanFull()
+                        ->helperText('Looks for a new Python every night. Needs the scheduler.'),
+                    Toggle::make('agent_update_clients')->label('Update the agents of the computers')->columnSpanFull()
+                        ->helperText('They look for a new version every hour, and go back to the old one if the new one cannot connect.'),
+                    TextEntry::make('agent_pythons')->label('Stored on this server')->columnSpanFull()->listWithLineBreaks()
+                        ->placeholder('Nothing yet, downloaded with the first installer')
+                        ->state(fn () => collect(AgentPackages::labels())
+                            ->map(fn (string $label, string $target) => [$label, app(AgentPackages::class)->python($target)['version'] ?? null])
+                            ->filter(fn (array $item) => $item[1])->map(fn (array $item) => "$item[0]: Python $item[1]")->values()->all()),
+                ]),
+        ];
+    }
+
+    private function downloadAgentAction(): Action
+    {
+        return Action::make('downloadAgent')->label('Download agent')->icon('heroicon-o-arrow-down-tray')
+            ->visible(fn () => AdActions::canManage())
+            ->modalWidth('lg')
+            ->modalDescription('The installer contains a key that adds computers to the panel, so treat it like a password.')
+            ->modalSubmitActionLabel('Download')
+            ->fillForm(['uses' => 1, 'days' => config('agent.enrollment_days')])
+            ->schema([
+                Select::make('target')->label('System')->required()->live()->options(AgentPackages::labels()),
+                Select::make('client')->label('Computer')->searchable()->live()
+                    ->options(fn (Get $get) => Client::orderBy('name')
+                        ->when($get('target'), fn ($query, $target) => $query->where('type', Str::before($target, '-')))->pluck('name', 'id'))
+                    ->helperText('Empty: recognized by its host name, or added as a new computer. Choosing it replaces its agent.'),
+                TextInput::make('uses')->label('Number of computers')->integer()->required()->minValue(1)->maxValue(10000)
+                    ->visible(fn (Get $get) => blank($get('client'))),
+                TextInput::make('days')->label('Can be installed for')->suffix('days')->integer()->required()->minValue(1)->maxValue(365),
+            ])
+            ->action(function (array $data, Action $action, AgentPackages $packages) {
+                $url = Agents::url();
+                try {
+                    if (! Agents::isSecure($url)) {
+                        throw new RuntimeException("Agents only use encrypted connections, but the address is $url. Set the https address of the panel, and save it.");
+                    }
+                    if (! app(RemoteAccess::class)->isConfigured()) {
+                        throw new RuntimeException('The gateway key is missing: generate one in Settings, Remote access.');
+                    }
+                    if (! $packages->python($data['target'])) {
+                        set_time_limit(600);
+                        $packages->updateRuntimes([$data['target']]);
+                    }
+                } catch (Throwable $e) {
+                    Notification::make()->title('The installer cannot be made')->body(e($e->getMessage()))->danger()->persistent()->send();
+                    $action->halt();
+                }
+                $ticket = Str::random(48);
+                Cache::put("agents.installer.$ticket", [
+                    'user' => auth()->id(), 'url' => $url, 'target' => $data['target'], 'client' => $data['client'] ?? null,
+                    'uses' => (int) ($data['uses'] ?? 1), 'days' => (int) $data['days'],
+                ], 60);
+                $action->redirect(route('filament.admin.agent-installer', $ticket), navigate: false);
+            });
+    }
+
+    /** Buttons of the list of agents. */
+    public function updateAgent(string $id): void
+    {
+        abort_unless(AdActions::canManage(), 403);
+        $this->updateAgents(Agent::whereKey($id)->get());
+    }
+
+    public function removeAgentAction(): Action
+    {
+        return Action::make('removeAgent')->label('Remove')->icon('heroicon-o-trash')->color('danger')->link()
+            ->visible(fn () => AdActions::canManage())
+            ->requiresConfirmation()
+            ->modalHeading('Remove the agent')
+            ->modalDescription('The agent cannot connect any more. The program stays on the computer, uninstall it there.')
+            ->action(function (array $arguments, Agents $agents) {
+                if ($agent = Agent::find($arguments['agent'] ?? null)) {
+                    $agents->remove($agent);
+                    Log::info('Agent removed', ['by' => auth()->user()->name, 'computer' => $agent->client->name]);
+                    Notification::make()->title('Agent removed')->success()->send();
+                }
+            });
+    }
+
+    private function updateAgents(iterable $all): void
+    {
+        $agents = app(Agents::class);
+        $told = $waiting = 0;
+        foreach ($all as $agent) {
+            if (! $agents->isCurrent($agent)) {
+                $agents->requestUpdate($agent) ? $told++ : $waiting++;
+            }
+        }
+        Notification::make()->title($told + $waiting ? 'The update was requested' : 'Every agent is up to date')
+            ->body($told + $waiting ? "$told connected, $waiting will update when they connect" : null)->success()->send();
     }
 
     private function reportSections(): array
@@ -401,7 +549,7 @@ class Settings extends Page
             app(ActiveDirectory::class)->flush();
             $this->report('', fn () => $this->testLdap(), 'Saved, but the directory cannot be used');
         }
-        if (array_intersect($changed, ['remote_key', 'remote_gateway_host', 'remote_gateway_port', 'remote_guacd_host', 'remote_guacd_port'])) {
+        if (array_intersect($changed, ['remote_key', 'remote_gateway_host', 'remote_gateway_port', 'remote_guacd_host', 'remote_guacd_port', 'remote_tunnel_host'])) {
             Notification::make()->title('Restart the remote access gateway')
                 ->body('It reads its settings when it starts.')->warning()->persistent()->send();
         }

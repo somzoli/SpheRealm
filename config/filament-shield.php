@@ -23,7 +23,7 @@ return [
             'pages' => true,
             'widgets' => true,
             'resources' => true,
-            'custom_permissions' => false,
+            'custom_permissions' => true,
         ],
     ],
 
@@ -225,7 +225,10 @@ return [
     |
     */
 
-    'custom_permissions' => [],
+    'custom_permissions' => [
+        // The agent works with the rights of the system, so this is more than View:Client.
+        'Manage:Agent' => 'Manage computers with the agent (full control of the computer)',
+    ],
 
     /*
     |--------------------------------------------------------------------------

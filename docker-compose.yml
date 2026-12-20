@@ -1,8 +1,18 @@
 # guacd speaks SSH, RDP and VNC for the remote access gateway (npm run gateway).
 # It has no authentication of its own: keep it on the loopback interface.
 services:
+  # On the network of the server, so it also reaches the tunnels of the agents on 127.0.0.1.
   guacd:
     image: guacamole/guacd:1.6.0
     restart: unless-stopped
+    network_mode: host
+    command: ["-b", "127.0.0.1"]
+
+  # For development with Docker Desktop: docker compose up -d guacd-desktop
+  # Set "This server for guacd" to host.docker.internal (Settings, Remote access).
+  guacd-desktop:
+    image: guacamole/guacd:1.6.0
+    restart: unless-stopped
+    profiles: [desktop]
     ports:
       - "127.0.0.1:4822:4822"

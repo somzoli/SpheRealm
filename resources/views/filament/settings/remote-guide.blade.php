@@ -46,6 +46,7 @@
             <li>Web server → gateway: <strong>{{ $gateway }}</strong></li>
             <li>Gateway → guacd: <strong>{{ $guacd }}</strong></li>
             <li>guacd → computer: <strong>22</strong>, <strong>3389</strong> or <strong>5900</strong></li>
+            <li>Computer with an agent → web server: <strong>443</strong>, so none of the last ones has to be open</li>
         </ol>
         <p class="mt-3">Only 443 has to be open to the browsers. Keep the gateway and guacd closed in the firewall: guacd has no login of its own.</p>
     </div>

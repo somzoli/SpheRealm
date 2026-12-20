@@ -52,9 +52,17 @@ class AppSettings
         'remote_gateway_port' => ['int', ['remote.gateway_port']],
         'remote_guacd_host' => ['string', ['remote.guacd_host']],
         'remote_guacd_port' => ['int', ['remote.guacd_port']],
+        'remote_tunnel_host' => ['string', ['remote.tunnel_host']],
         'remote_connect_timeout' => ['int', ['remote.connect_timeout']],
         'remote_rdp_keyboard' => ['string', ['remote.rdp_keyboard']],
         'remote_rdp_ignore_certificate' => ['bool', ['remote.rdp_ignore_certificate']],
+
+        'agent_url' => ['string', ['agent.url']],
+        'agent_ca' => ['string', ['agent.ca']],
+        'agent_notice' => ['string', ['agent.notice']],
+        'agent_python' => ['string', ['agent.python']],
+        'agent_update_packages' => ['bool', ['agent.update_packages']],
+        'agent_update_clients' => ['bool', ['agent.update_clients']],
 
         'report_enabled' => ['bool', ['report.enabled']],
         'report_recipients' => ['list', ['report.recipients']],

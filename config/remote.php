@@ -19,6 +19,10 @@ return [
     'guacd_host' => env('GUACD_HOST', '127.0.0.1'),
     'guacd_port' => env('GUACD_PORT', 4822),
 
+    // Address guacd uses to reach the gateway, for computers with an agent. An IP address is also
+    // the one the tunnels listen on; with a name (host.docker.internal) they listen on 127.0.0.1.
+    'tunnel_host' => env('REMOTE_TUNNEL_HOST', '127.0.0.1'),
+
     // Seconds to wait for a computer before the login is asked for.
     'connect_timeout' => 3,
 ];

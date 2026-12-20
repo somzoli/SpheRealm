@@ -23,7 +23,7 @@ class ConsoleController extends Controller
             'client' => $session['client'],
             'protocol' => $session['connection']['type'],
             'url' => config('remote.url') ?: $default,
-            'query' => $remote->gatewayQuery($session['connection']),
+            'query' => $remote->gatewayQuery($session['connection'], $session['agent']),
             'back' => ClientResource::getUrl(),
         ])->header('Cache-Control', 'no-store');
     }

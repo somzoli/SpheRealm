@@ -21,6 +21,7 @@ use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use App\Filament\Auth\Loginoc;
+use App\Http\Controllers\AgentInstallerController;
 use App\Http\Controllers\ConsoleController;
 use Illuminate\Support\Facades\Route;
 
@@ -65,7 +66,10 @@ class AdminPanelProvider extends PanelProvider
             ->authMiddleware([
                 Authenticate::class,
             ])
-            ->authenticatedRoutes(fn () => Route::get('/console/{ticket}', ConsoleController::class)->name('console'))
+            ->authenticatedRoutes(function () {
+                Route::get('/console/{ticket}', ConsoleController::class)->name('console');
+                Route::get('/agent-installer/{ticket}', AgentInstallerController::class)->name('agent-installer');
+            })
             ->plugins([
                 FilamentShieldPlugin::make()
                     ->gridColumns([

@@ -7,6 +7,7 @@ use App\Filament\Resources\ClientResource\RelationManagers;
 use App\Models\Client;
 use App\Models\SshKeys;
 use App\Services\ActiveDirectory;
+use App\Services\Agents;
 use App\Services\RemoteAccess;
 use Filament\Forms;
 use Filament\Schemas\Components\Utilities\Get;
@@ -76,22 +77,42 @@ class ClientResource extends Resource
         ];
     }
 
-    private static function connectAction(): Action
+    /** Whether the agent of the computer is connected, and this user may use it. */
+    public static function hasAgent(Client $record): bool
     {
-        return Action::make('connect')
-            ->label(fn (Client $record) => 'Connect ('.strtoupper(RemoteAccess::protocol($record)).')')
+        return auth()->user()->can('manageAgent', $record) && app(Agents::class)->isOnline($record->agent);
+    }
+
+    private static function agentAction(): Action
+    {
+        return Action::make('agent')
+            ->label('Connect (agent)')
             ->icon('heroicon-o-play')
             ->color('success')
-            ->visible(fn (Client $record) => RemoteAccess::protocol($record) && auth()->user()->can('view', $record))
+            ->visible(fn (Client $record) => self::hasAgent($record))
+            ->url(fn (Client $record) => self::getUrl('agent', ['record' => $record]));
+    }
+
+    /** SSH, RDP or VNC: directly, or through the agent, which needs no open port on the computer. */
+    public static function connectAction(bool $throughAgent = false): Action
+    {
+        return Action::make('connect')
+            ->label(fn (Client $record) => ($throughAgent ? ($record->type === 'linux' ? 'Terminal' : 'Desktop') : 'Connect').' ('.strtoupper(RemoteAccess::protocol($record)).')')
+            ->icon($throughAgent ? 'heroicon-o-computer-desktop' : 'heroicon-o-play')
+            ->color($throughAgent ? 'primary' : 'success')
+            ->visible(fn (Client $record) => RemoteAccess::protocol($record) && auth()->user()->can('view', $record)
+                && self::hasAgent($record) === $throughAgent)
             ->modalHeading(fn (Client $record) => 'Log in to '.$record->name)
             ->modalWidth('md')
             ->modalSubmitActionLabel('Connect')
             // The login is only asked for when the computer answers.
-            ->mountUsing(function (Schema $schema, Client $record, Action $action, RemoteAccess $remote) {
+            ->mountUsing(function (Schema $schema, Client $record, Action $action, RemoteAccess $remote) use ($throughAgent) {
                 $problem = null;
                 $port = RemoteAccess::port($record);
                 if (! $remote->isConfigured()) {
                     $problem = 'The gateway key is missing: generate one in Settings, Remote access.';
+                } elseif ($throughAgent) {
+                    // The agent tells if nothing answers on the port.
                 } elseif (! $address = $remote->address($record)) {
                     $problem = "The address of $record->hostname could not be found.";
                 } elseif (! $remote->isReachable($address, $port)) {
@@ -145,9 +166,9 @@ class ClientResource extends Resource
                     ->helperText('Empty for a local account.')
                     ->visible($record->type === 'windows'),
             ])
-            ->action(function (Client $record, array $data, Action $action, RemoteAccess $remote) {
+            ->action(function (Client $record, array $data, Action $action, RemoteAccess $remote) use ($throughAgent) {
                 abort_if(($data['method'] ?? null) === 'key' && ! self::canUseKeys(), 403);
-                $ticket = $remote->issueTicket(auth()->user(), $record, $data);
+                $ticket = $remote->issueTicket(auth()->user(), $record, $data, $throughAgent);
                 // The console is a page of its own, outside the SPA navigation of the panel.
                 $action->redirect(route('filament.admin.console', $ticket), navigate: false);
             });
@@ -161,6 +182,7 @@ class ClientResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query) => $query->with('agent'))
             ->columns([
                 Tables\Columns\TextColumn::make('name')
                 ->searchable()
@@ -176,6 +198,13 @@ class ClientResource extends Resource
                 ->label('Type')
                 ->searchable()
                 ->sortable(),
+                Tables\Columns\TextColumn::make('agent.id')
+                ->label('Agent')
+                ->badge()
+                ->placeholder('None')
+                ->formatStateUsing(fn (Client $record) => app(Agents::class)->isOnline($record->agent) ? 'Connected' : 'Offline')
+                ->color(fn (Client $record) => app(Agents::class)->isOnline($record->agent) ? 'success' : 'gray')
+                ->tooltip(fn (Client $record) => $record->agent?->problem ?? ($record->agent?->seen_at ? 'Last seen '.$record->agent->seen_at->diffForHumans() : null)),
                 Tables\Columns\TextColumn::make('description')
                 ->searchable()
                 ->sortable()
@@ -229,13 +258,17 @@ class ClientResource extends Resource
                 ->color('warning'),
             ])
             ->recordActions([
+                self::agentAction(),
                 self::connectAction(),
                 EditAction::make(),
-                DeleteAction::make(),
+                DeleteAction::make()
+                    // The agent is deleted with the computer, so its connection has to end too.
+                    ->before(fn (Client $record, Agents $agents) => $record->agent && $agents->remove($record->agent)),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    DeleteBulkAction::make()
+                        ->before(fn ($records, Agents $agents) => $records->each(fn (Client $record) => $record->agent && $agents->remove($record->agent))),
                 ]),
             ]);
     }
@@ -252,6 +285,7 @@ class ClientResource extends Resource
         return [
             'index' => Pages\ListClients::route('/'),
             'create' => Pages\CreateClient::route('/create'),
+            'agent' => Pages\ManageAgent::route('/{record}/agent'),
             //'edit' => Pages\EditClient::route('/{record}/edit'),
         ];
     }

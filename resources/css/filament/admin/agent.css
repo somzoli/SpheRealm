@@ -1,0 +1,62 @@
+/* Page of a computer with an agent: resources/js/agent.js */
+spherealm-agent { display: block; font-size: .875rem; --sa-line: var(--gray-200); --sa-soft: var(--gray-50); --sa-field: white; --sa-dim: var(--gray-500); }
+.dark spherealm-agent, .dark .sa-dialog { --sa-line: rgb(255 255 255 / .1); --sa-soft: rgb(255 255 255 / .05); --sa-field: var(--gray-900); --sa-dim: var(--gray-400); }
+spherealm-agent [hidden] { display: none !important; }
+
+.sa-status { margin-bottom: 1rem; }
+.sa-tabs { display: flex; gap: .25rem; overflow-x: auto; margin-bottom: 1rem; border-bottom: 1px solid var(--sa-line); }
+.sa-tabs button { padding: .5rem .75rem; border-bottom: 2px solid transparent; white-space: nowrap; color: var(--sa-dim); cursor: pointer; }
+.sa-tabs button:hover { color: inherit; }
+.sa-tabs button[aria-selected="true"] { border-color: var(--primary-600); color: var(--primary-600); font-weight: 600; }
+.dark .sa-tabs button[aria-selected="true"] { border-color: var(--primary-400); color: var(--primary-400); }
+.sa-message { margin-bottom: 1rem; padding: .5rem .75rem; border-radius: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; background: color-mix(in oklab, var(--success-500) 15%, transparent); }
+.sa-message.sa-problem { background: color-mix(in oklab, var(--danger-500) 15%, transparent); }
+
+.sa-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .75rem 0; }
+.sa-end { justify-content: flex-end; margin-bottom: 0; }
+.sa-button { padding: .3rem .7rem; border: 1px solid var(--sa-line); border-radius: .5rem; background: var(--sa-field); white-space: nowrap; cursor: pointer; }
+.sa-button:hover { background: var(--sa-soft); }
+.sa-button:focus-visible, .sa-tabs button:focus-visible, .sa-table th button:focus-visible { outline: 2px solid var(--primary-500); outline-offset: -2px; }
+.sa-button.sa-primary { border-color: var(--primary-600); background: var(--primary-600); color: white; }
+.sa-button.sa-danger { border-color: var(--danger-600); background: var(--danger-600); color: white; }
+.sa-button.sa-link { padding: 0 .15rem; border: 0; background: none; }
+.sa-button.sa-link:hover { text-decoration: underline; }
+.sa-input { max-width: 100%; padding: .3rem .6rem; border: 1px solid var(--sa-line); border-radius: .5rem; background-color: var(--sa-field); font-size: inherit; }
+select.sa-input { padding-right: 2rem; }
+.sa-wide { width: 24rem; }
+
+.sa-scroll { overflow-x: auto; border: 1px solid var(--sa-line); border-radius: .75rem; }
+.sa-table { width: 100%; border-collapse: collapse; }
+.sa-table th { background: var(--sa-soft); text-align: start; font-weight: 600; white-space: nowrap; }
+.sa-table th button { width: 100%; padding: .5rem .75rem; text-align: inherit; font: inherit; cursor: pointer; }
+.sa-table td { max-width: 36rem; padding: .35rem .75rem; border-top: 1px solid var(--sa-line); overflow-wrap: break-word; vertical-align: top; }
+.sa-table tbody tr:hover { background: var(--sa-soft); }
+.sa-table .sa-number { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sa-table .sa-actions { text-align: end; white-space: nowrap; }
+.sa-actions > * { margin-inline-start: .25rem; }
+.sa-actions select { width: 6rem; }
+.sa-table summary { cursor: pointer; }
+.sa-note { margin-top: .5rem; color: var(--sa-dim); }
+.sa-good { color: var(--success-600); }
+.sa-warn { color: var(--warning-600); }
+.sa-bad { color: var(--danger-600); }
+
+.sa-facts { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.5rem; }
+.sa-facts dt { color: var(--sa-dim); }
+.sa-facts dd { overflow-wrap: anywhere; }
+.sa-table pre { white-space: pre-wrap; }
+.sa-log { max-height: 65vh; overflow: auto; padding: .75rem; border: 1px solid var(--sa-line); border-radius: .75rem; background: var(--sa-soft); font: .75rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sa-crumbs { line-height: 2; }
+.sa-progress:not(:empty) { margin-bottom: .75rem; }
+.sa-settings { margin-bottom: 1rem; padding: .25rem 1rem; border: 1px solid var(--sa-line); border-radius: .75rem; }
+.sa-settings legend { padding: 0 .5rem; font-weight: 600; }
+.sa-setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem 0; }
+.sa-setting + .sa-setting { border-top: 1px solid var(--sa-line); }
+.sa-setting small { display: block; color: var(--sa-dim); }
+
+.sa-dialog { width: min(28rem, 90vw); margin: auto; padding: 1.25rem; border: 1px solid var(--gray-200); border-radius: .75rem; background: white; color: var(--gray-950); font-size: .875rem; --sa-line: var(--gray-300); --sa-soft: var(--gray-50); --sa-field: white; }
+.dark .sa-dialog { background: var(--gray-900); color: white; border-color: rgb(255 255 255 / .1); }
+.sa-dialog::backdrop { background: rgb(0 0 0 / .5); }
+.sa-dialog h3 { font-size: 1rem; font-weight: 600; }
+.sa-dialog p { margin: .5rem 0; overflow-wrap: anywhere; }
+.sa-dialog .sa-input { width: 100%; }

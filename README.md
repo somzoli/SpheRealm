@@ -11,6 +11,7 @@
 - Role Management
 - Store SSH key pairs
 - Remote connection to domain computers in the browser: Linux (SSH, password or stored key), Windows (RDP), MacOs (VNC)
+- Agent for Linux, Windows and MacOs: remote access over port 443, processes, services, logs, files, certificates and settings in the browser, with automatic updates
 - Active Directory Administration
     - Users: create, edit, rename, move, delete, reset password, profile picture, unlock, enable/disable, expiry, group membership
     - Groups: create, edit, rename, move, delete, members
@@ -50,8 +51,8 @@
 
 ## Services
 - `./install-services.sh` installs and restarts them, init.sh and deploy.sh call it too. They run as the owner of storage/ (set `APP_USER` to change it).
-    - `spherealm-scheduler`: `php artisan schedule:work`, sends the scheduled reports
-    - `spherealm-gateway`: remote access
+    - `spherealm-scheduler`: `php artisan schedule:work`, sends the scheduled reports and updates the stored agents
+    - `spherealm-gateway`: remote access and the connections of the agents
 - State and log: `systemctl status spherealm-scheduler spherealm-gateway`, `journalctl -u spherealm-scheduler`
 
 ## Settings
@@ -59,7 +60,7 @@
 - Saved settings win over .env. The variables of earlier versions (LDAP_*, MAIL_*, LOG_*, REMOTE_*, GUACD_*, AD_CACHE_TTL) are used until the page is saved for the first time, and can be removed from .env after that.
 - Passwords and the gateway key are encrypted with `APP_KEY`: after changing it they have to be entered again.
 - Everybody with `View:Settings` can look at the page, changes need the `super_admin` role.
-- Local users can sign in when the directory is unreachable. To go back to the values of .env: `php artisan settings:clear ldap` (or mail, log, remote)
+- Local users can sign in when the directory is unreachable. To go back to the values of .env: `php artisan settings:clear ldap` (or mail, log, remote, agent)
 
 ## Reporting
 - Settings, Reporting: a summary of the directory, DNS, the computers and the users of the panel, sent by email daily, weekly or monthly to any number of recipients. "Preview" shows it, "Send now" or `php artisan report:send` sends it at once.
@@ -108,9 +109,39 @@ location /remote-gateway {
 - MacOs with two displays: "All displays", "Display 1" and "Display 2" in the console choose what is shown. The Mac does not tell where its displays are, so they are looked for in the picture; if that is wrong, press "Adjust" and draw around the display. The choice is remembered in the browser for each computer.
 - "Import Clients" imports the group set in "Computers group DN", or every computer of the domain when it is empty.
 
+## Agent
+A program on the computers that connects to the panel, so no port has to be open on them and no firewall has to be changed. A computer with a connected agent gets the "Connect (agent)" button, the others keep SSH, RDP or VNC.
+
+### Set up
+- The gateway has to work (see Remote access). The agents use the same nginx block, `/remote-gateway`, so nothing has to be added.
+- Settings, Agents: set the https address of the panel, if the computers reach it by another name. Add the certificate of the issuer, if they do not trust the one of the panel.
+- "Download agent": choose the system. The first installer of a system also downloads its Python (20-35 MB) from GitHub to the server. The package contains a key that enrolls computers, so treat it like a password.
+- Linux (with systemd) and MacOs: unpack it and run `sudo sh install.sh`. Windows 10 (1803) or later, 64-bit: unpack it and run `install.cmd` as administrator. To remove it: the same with `uninstall`.
+- A computer is recognized by its host name, or added as a new one.
+- The agent has the rights of the system, so using it needs the `Manage:Agent` permission (custom permission of the role, created by `php artisan shield:generate --all --option=permissions --panel=admin`). Others get the SSH, RDP or VNC button.
+
+### What it can do
+- Processes (end, pause, priority), services, logs (Event Viewer, journal and /var/log, MacOs system log), files (upload, download, rename, move, delete), certificates, the most used settings, restart and shutdown
+- Desktop (RDP, VNC) and terminal (SSH) through the same connection: Remote Desktop, Screen Sharing or the SSH server has to be turned on, but may be closed in the firewall.
+- The user of the computer sees a notice on top of the screen with the name of the administrator while somebody is connected. Its text can be changed in the settings. It cannot be turned off; if it cannot be shown, the administrator is told.
+- Who did what is written to the log of the gateway (`journalctl -u spherealm-gateway`) and of the computer (`data/agent.log` in the folder of the agent: /opt/spherealm-agent, /Library/SpheRealmAgent, C:\Program Files\SpheRealm Agent).
+
+### Security
+- The agent only connects outwards, with TLS to port 443, checks the certificate of the panel, and refuses an address without encryption.
+- It gets a secret when it is enrolled, and signs a JWT with it for every request. A JWT is valid for a minute, and only once. "Remove" in the settings ends its access at once.
+
+### Updates
+- On the server: every night (`php artisan agents:update`, or "Check for updates") a new Python of the chosen series is looked for and its checksum is checked. The agent itself comes with the panel (deploy.sh).
+- On the computers: they ask for a new version every hour. "Update" or "Update the computers" does it at once, after the end of running sessions. If a new version cannot connect in 5 minutes, the agent goes back to the old one and tells it in the settings. Both can be turned off.
+
+### Good to know
+- guacd has to reach the tunnels of the gateway. With the docker-compose.yml of the panel it runs on the network of the server: run `docker compose up -d` again after updating from an earlier version. With Docker Desktop use `docker compose up -d guacd-desktop` and set "This server for guacd" to host.docker.internal.
+- MacOs: the folders of the users need Full Disk Access for the Python of the agent (see README.txt in the installer), and MacOs may refuse to trust a root certificate without somebody at the computer.
+
 ## Test Commands
 - Unit and feature tests: php artisan test
 - JavaScript tests: npm test
+- Tests of the agent: python3 -m unittest discover -s tests/agent
 - The Active Directory tests write to the directory and only run with AD_TEST=1. Use a throwaway domain controller, never production.
 - DB connection test
 ``php artisan db:monitor ``
@@ -125,6 +156,7 @@ location /remote-gateway {
 - Calebporzio/sushi: MIT License
 - Spatie/dns: MIT license
 - guacamole-common-js, guacamole-lite: Apache License 2.0
+- python-build-standalone (the Python of the agents): MPL 2.0, Python itself: PSF License
 
 ## Sources
 - Laravel: https://laravel.com/

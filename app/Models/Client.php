@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Client extends Model
 {
@@ -15,6 +16,11 @@ class Client extends Model
         'guid',
         'hostname'
     ];
+
+    public function agent(): HasOne
+    {
+        return $this->hasOne(Agent::class);
+    }
 
     public function sshKeys()
     {

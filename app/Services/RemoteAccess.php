@@ -83,15 +83,17 @@ class RemoteAccess
      * Keep the login encrypted on the server and return a single use ticket for it,
      * so credentials never appear in a URL or in the session.
      */
-    public function issueTicket(User $user, Client $client, array $login): string
+    public function issueTicket(User $user, Client $client, array $login, bool $throughAgent = false): string
     {
-        $address = $this->address($client) ?? throw new RuntimeException('The address of the computer is unknown.');
+        // The address of a tunnel is only known by the gateway.
+        $address = $throughAgent ? '127.0.0.1' : $this->address($client) ?? throw new RuntimeException('The address of the computer is unknown.');
         $ticket = Str::random(48);
 
         Cache::put("remote.$ticket", Crypt::encrypt([
             'user' => $user->getKey(),
             'client' => $client->getKey(),
             'name' => $client->name,
+            'agent' => $throughAgent ? ['agent' => $client->agent->id, 'user' => Agents::displayName($user), 'port' => self::port($client)] : null,
             'connection' => [
                 'type' => self::protocol($client),
                 'settings' => $this->settings($client, $address, $login),
@@ -109,19 +111,38 @@ class RemoteAccess
         return $session && $session['user'] === $user->getKey() ? $session : null;
     }
 
-    /** Query string that lets the browser open exactly one gateway connection. */
-    public function gatewayQuery(array $connection): string
+    /**
+     * Query string that lets the browser open exactly one gateway connection. With an agent the
+     * connection goes through it, instead of the network.
+     *
+     * @param  array{agent: string, user: string, port: int} | null  $agent
+     */
+    public function gatewayQuery(array $connection, ?array $agent = null): string
     {
         $key = $this->key();
         $iv = random_bytes(16);
-        $cipher = openssl_encrypt(json_encode(['connection' => $connection]), 'aes-256-cbc', $key, OPENSSL_RAW_DATA, $iv);
+        $content = ['connection' => $connection, ...($agent ? ['agent' => ['id' => Str::uuid()->toString(), ...$agent]] : [])];
+        $cipher = openssl_encrypt(json_encode($content), 'aes-256-cbc', $key, OPENSSL_RAW_DATA, $iv);
         $token = base64_encode(json_encode(['iv' => base64_encode($iv), 'value' => base64_encode($cipher)]));
+
+        return $this->sign($token);
+    }
+
+    /** Query string for another door of the gateway. The content can be read, but not changed. */
+    public function signedQuery(string $purpose, array $content): string
+    {
+        // Every query is different, because the gateway takes each only once.
+        return $this->sign(base64_encode(json_encode([...$content, 'nonce' => Str::random(16)])), "$purpose.");
+    }
+
+    private function sign(string $token, string $purpose = ''): string
+    {
         $expires = time() + self::TOKEN_TTL;
 
         return http_build_query([
             'token' => $token,
             'expires' => $expires,
-            'signature' => hash_hmac('sha256', "$expires.$token", $key),
+            'signature' => hash_hmac('sha256', "$purpose$expires.$token", $this->key()),
         ]);
     }
 

@@ -37,6 +37,12 @@ class ClientPolicy
         return $authUser->can('Delete:Client');
     }
 
+    /** Use the agent of the computer. It works with the rights of the system. */
+    public function manageAgent(AuthUser $authUser, ?Client $client = null): bool
+    {
+        return $authUser->can('Manage:Agent');
+    }
+
     public function reorder(AuthUser $authUser): bool
     {
         return $authUser->can('Reorder:Client');
