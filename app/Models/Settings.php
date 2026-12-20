@@ -10,4 +10,5 @@ class Settings extends Model
     protected $primaryKey = 'option';
     protected $guarded = [];
     public $incrementing = false;
+    protected $keyType = 'string';
 }

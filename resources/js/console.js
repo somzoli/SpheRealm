@@ -60,7 +60,7 @@ async function gatewayProblem() {
         return 'The remote access gateway cannot be reached.';
     }
     if (code === 426) { // the answer of the gateway to anything but a WebSocket
-        return 'The remote access gateway refused the connection: its REMOTE_GATEWAY_KEY differs from the key of the panel, or the login has expired.';
+        return 'The remote access gateway refused the connection: it has to be restarted after its key was changed, or the login has expired.';
     }
     return [502, 503, 504].includes(code)
         ? `The remote access gateway is not running on the server (HTTP ${code}).`

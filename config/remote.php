@@ -13,5 +13,12 @@ return [
     // Keyboard layout of RDP sessions, e.g. en-us-qwerty or hu-hu-qwertz.
     'rdp_keyboard' => env('REMOTE_RDP_KEYBOARD', 'en-us-qwerty'),
 
+    // Address the gateway listens on, and where it finds guacd.
+    'gateway_host' => env('REMOTE_GATEWAY_HOST', '127.0.0.1'),
+    'gateway_port' => env('REMOTE_GATEWAY_PORT', 8090),
+    'guacd_host' => env('GUACD_HOST', '127.0.0.1'),
+    'guacd_port' => env('GUACD_PORT', 4822),
+
+    // Seconds to wait for a computer before the login is asked for.
     'connect_timeout' => 3,
 ];

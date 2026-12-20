@@ -45,7 +45,7 @@ class Controller
 					'name' => $samaccountname,
 					'realname' => $realname,
 					'email' => $email,
-					'domain' => env('LDAP_CONNECTION', 'LDAP'),
+					'domain' => config('ldap.default'),
 					'guid' => $objectguid,
 				]
 			);
@@ -79,7 +79,7 @@ class Controller
 					'name' => $samaccountname,
 					'realname' => $realname,
 					'email' => $email,
-					'domain' => env('LDAP_CONNECTION', 'LDAP'),
+					'domain' => config('ldap.default'),
 					'guid' => $objectguid,
 				]
 			);

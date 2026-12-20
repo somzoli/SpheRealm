@@ -37,14 +37,23 @@
 - Clone repository in your webserver root path: git clone URL
 - On Linux permissions: chown -R www-data:www-data /clonedfolder
 - Copy .env.example as .env: cp .env.example .env
-- Edit .env properties: database,ldap sections, app url
+- Edit .env properties: database section, app url
 - Init system: ./init.sh (Answer questions and check results)
 - Webserver webroot example: /var/www/SpheRealm/public
 
+- Sign in with the super admin created by init.sh and set up the directory under Settings
+
+## Settings
+- LDAP, email (SMTP), logging and remote access are set up in the panel, on the Settings page. "Test connection", "Send test email" and "Check" try the values of the form without saving them.
+- Saved settings win over .env. The variables of earlier versions (LDAP_*, MAIL_*, LOG_*, REMOTE_*, GUACD_*, AD_CACHE_TTL) are used until the page is saved for the first time, and can be removed from .env after that.
+- Passwords and the gateway key are encrypted with `APP_KEY`: after changing it they have to be entered again.
+- Everybody with `View:Settings` can look at the page, changes need the `super_admin` role.
+- Local users can sign in when the directory is unreachable. To go back to the values of .env: `php artisan settings:clear ldap` (or mail, log, remote)
+
 ## Active Directory administration
 - Changes need the `super_admin` role. Others can browse with the view permissions; for the AD Browser grant `View:AdBrowser` (created by `php artisan shield:generate --all`).
-- The LDAP account in .env needs write permission in the directory, and passwords can only be set over LDAPS or StartTLS (LDAP_SSL / LDAP_TLS).
-- Listings are cached for `AD_CACHE_TTL` seconds (default 300, 0 turns it off). Changes made in the panel are visible immediately; changes made elsewhere after the cache expires or with the Refresh button.
+- The LDAP account in the settings needs write permission in the directory, and passwords can only be set over LDAPS or StartTLS.
+- Listings are cached for 5 minutes (Settings, Active Directory; 0 turns it off). Changes made in the panel are visible immediately; changes made elsewhere after the cache expires or with the Refresh button.
 
 ## DNS
 - Manages the zones stored in Active Directory over LDAP, so it works with Windows and Samba domain controllers. Changes need the `super_admin` role, others can browse with `View:Dns` (created by `php artisan shield:generate --all`).
@@ -53,14 +62,14 @@
 - Settings of the DNS servers themselves (forwarders, root hints, scavenging schedule, DNSSEC signing) are not stored in the zones and cannot be changed here. Conditional forwarders, secondary and stub zones are listed and can be deleted.
 
 ## Dashboard charts
-- New objects, last logon, account status, password age, operating systems and largest groups, read from the directory and cached (see `AD_CACHE_TTL`).
+- New objects, last logon, account status, password age, operating systems and largest groups, read from the directory and cached like the listings.
 - Every chart has its own permission (for example `View:AdAccountStatus`). After an update create the new ones: php artisan shield:generate --all --option=permissions --panel=admin
 
 ## Remote access
 The browser talks to a small gateway (`gateway/server.js`), which uses Apache Guacamole's guacd for SSH, RDP and VNC.
-- Set `REMOTE_GATEWAY_KEY` in .env: openssl rand -hex 32
+- Generate and save the gateway key in the panel: Settings, Remote access
 - Start guacd: docker compose up -d
-- Start the gateway: npm run gateway (as a service in production)
+- Start the gateway: npm run gateway (as a service in production). It reads its settings from the panel, so it needs the `php` command (or its path in `PHP_BINARY`)
 - Publish the gateway in the nginx server block of the panel, with HTTPS:
 ```
 location /remote-gateway {
@@ -72,7 +81,7 @@ location /remote-gateway {
     access_log off;
 }
 ```
-- Without a reverse proxy set `REMOTE_GATEWAY_URL=ws://HOST:8090` and `REMOTE_GATEWAY_HOST=0.0.0.0` (unencrypted, for testing only)
+- Without a reverse proxy set "Address for browsers" to ws://HOST:8090 and "Listens on" to 0.0.0.0 (unencrypted, for testing only)
 - The gateway has to keep running. As a systemd service (/etc/systemd/system/spherealm-gateway.service), then `systemctl enable --now spherealm-gateway`:
 ```
 [Unit]
@@ -88,13 +97,13 @@ Restart=always
 [Install]
 WantedBy=multi-user.target
 ```
-- Restart the gateway when `REMOTE_GATEWAY_KEY` changes, and run `php artisan config:cache` again if the configuration is cached.
-- Check the way to the gateway: `curl -i --http1.1 https://HOST/remote-gateway`
+- Restart the gateway after changing its settings.
+- Check the way to the gateway with the "Check" button of the settings, or: `curl -i --http1.1 https://HOST/remote-gateway`
     - 426: it works
     - 502: the gateway is not running
     - 404 or a page of the panel: the nginx block above is missing
 - guacd has to reach the computers on the network. Windows: enable Remote Desktop. MacOs: enable Screen Sharing.
-- "Import Clients" imports the group set in "Ldap Computers Group DN", or every computer of the domain when it is empty.
+- "Import Clients" imports the group set in "Computers group DN", or every computer of the domain when it is empty.
 
 ## Test Commands
 - Unit and feature tests: php artisan test

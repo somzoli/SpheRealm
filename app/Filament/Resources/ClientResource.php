@@ -91,7 +91,7 @@ class ClientResource extends Resource
                 $problem = null;
                 $port = RemoteAccess::port($record);
                 if (! $remote->isConfigured()) {
-                    $problem = 'REMOTE_GATEWAY_KEY is missing from the settings of the server.';
+                    $problem = 'The gateway key is missing: generate one in Settings, Remote access.';
                 } elseif (! $address = $remote->address($record)) {
                     $problem = "The address of $record->hostname could not be found.";
                 } elseif (! $remote->isReachable($address, $port)) {

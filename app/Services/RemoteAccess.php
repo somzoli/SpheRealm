@@ -134,7 +134,7 @@ class RemoteAccess
     {
         return $this->isConfigured()
             ? hex2bin(config('remote.key'))
-            : throw new RuntimeException('REMOTE_GATEWAY_KEY has to be 64 hexadecimal characters.');
+            : throw new RuntimeException('The gateway key has to be 64 hexadecimal characters.');
     }
 
     private function settings(Client $client, string $address, array $login): array

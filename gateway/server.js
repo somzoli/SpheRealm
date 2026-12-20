@@ -2,22 +2,41 @@
 //
 // The panel signs and encrypts the connection, so the gateway opens nothing on its own:
 // a query is accepted once, until it expires, and only with a valid signature.
+import { execFileSync } from 'node:child_process';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import GuacamoleLite from 'guacamole-lite';
 
-const envFile = fileURLToPath(new URL('../.env', import.meta.url));
-if (existsSync(envFile)) {
-    process.loadEnvFile(envFile); // does not override variables that are already set
+const root = fileURLToPath(new URL('..', import.meta.url));
+
+/** The panel knows its settings: the ones saved on the Settings page, or the ones in .env. */
+function readConfig() {
+    try {
+        const output = execFileSync(process.env.PHP_BINARY || 'php', ['artisan', 'remote:config'], { cwd: root, encoding: 'utf8' });
+        return JSON.parse(output.slice(output.indexOf('{')));
+    } catch (error) {
+        console.error(`The settings of the panel cannot be read, using .env: ${error.message}`);
+    }
+    if (existsSync(`${root}.env`)) {
+        process.loadEnvFile(`${root}.env`); // does not override variables that are already set
+    }
+    const env = process.env;
+    return {
+        key: env.REMOTE_GATEWAY_KEY,
+        gateway_host: env.REMOTE_GATEWAY_HOST,
+        gateway_port: env.REMOTE_GATEWAY_PORT,
+        guacd_host: env.GUACD_HOST,
+        guacd_port: env.GUACD_PORT,
+    };
 }
 
-const env = process.env;
-if (!/^[0-9a-f]{64}$/i.test(env.REMOTE_GATEWAY_KEY ?? '')) {
-    console.error('REMOTE_GATEWAY_KEY has to be 64 hexadecimal characters (openssl rand -hex 32).');
+const config = readConfig();
+if (!/^[0-9a-f]{64}$/i.test(config.key ?? '')) {
+    console.error('The gateway key is missing or wrong: generate one in the panel (Settings, Remote access) and start the gateway again.');
     process.exit(1);
 }
-const key = Buffer.from(env.REMOTE_GATEWAY_KEY, 'hex');
+const key = Buffer.from(config.key, 'hex');
 const used = new Map();
 
 function isAllowed({ req }) {
@@ -43,12 +62,12 @@ function isAllowed({ req }) {
     return true;
 }
 
-const host = env.REMOTE_GATEWAY_HOST || '127.0.0.1';
-const port = Number(env.REMOTE_GATEWAY_PORT || 8090);
+const host = config.gateway_host || '127.0.0.1';
+const port = Number(config.gateway_port || 8090);
 
 new GuacamoleLite(
     { host, port, verifyClient: isAllowed },
-    { host: env.GUACD_HOST || '127.0.0.1', port: Number(env.GUACD_PORT || 4822) },
+    { host: config.guacd_host || '127.0.0.1', port: Number(config.guacd_port || 4822) },
     { crypt: { cypher: 'AES-256-CBC', key }, log: { level: 'ERRORS' } },
 );
 console.log(`Remote access gateway listening on ${host}:${port}`);

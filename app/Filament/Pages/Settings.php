@@ -1,0 +1,448 @@
+<?php
+
+namespace App\Filament\Pages;
+
+use App\Filament\Support\AdActions;
+use App\Services\ActiveDirectory;
+use App\Services\AppSettings;
+use App\Services\RemoteAccess;
+use Closure;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TagsInput;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\EmbeddedSchema;
+use Filament\Schemas\Components\Form;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use LdapRecord\Connection;
+use RuntimeException;
+use Throwable;
+
+/**
+ * @property-read Schema $form
+ */
+class Settings extends Page
+{
+    private const LOG_CHANNELS = [
+        'single' => 'One file (storage/logs/laravel.log)',
+        'daily' => 'A new file every day',
+        'syslog' => 'System log (syslog)',
+        'errorlog' => 'PHP error log',
+        'stderr' => 'Standard error (containers)',
+    ];
+
+    private const LOG_LEVELS = [
+        'debug' => 'Debug: everything',
+        'info' => 'Info: changes made in the panel too',
+        'notice' => 'Notice',
+        'warning' => 'Warning',
+        'error' => 'Error',
+        'critical' => 'Critical',
+        'alert' => 'Alert',
+        'emergency' => 'Emergency: only when nothing works',
+    ];
+
+    private const RDP_KEYBOARDS = [
+        'cs-cz-qwertz' => 'Czech', 'da-dk-qwerty' => 'Danish', 'en-gb-qwerty' => 'English (UK)', 'en-us-qwerty' => 'English (US)',
+        'fr-be-azerty' => 'French (Belgium)', 'fr-fr-azerty' => 'French', 'fr-ch-qwertz' => 'French (Switzerland)',
+        'de-de-qwertz' => 'German', 'de-ch-qwertz' => 'German (Switzerland)', 'hu-hu-qwertz' => 'Hungarian',
+        'it-it-qwerty' => 'Italian', 'ja-jp-qwerty' => 'Japanese', 'no-no-qwerty' => 'Norwegian', 'pl-pl-qwerty' => 'Polish',
+        'pt-br-qwerty' => 'Portuguese (Brazil)', 'pt-pt-qwerty' => 'Portuguese', 'ro-ro-qwerty' => 'Romanian',
+        'es-es-qwerty' => 'Spanish', 'es-latam-qwerty' => 'Spanish (Latin America)', 'sv-se-qwerty' => 'Swedish',
+        'tr-tr-qwerty' => 'Turkish', 'failsafe' => 'Other (Unicode events)',
+    ];
+
+    protected static string | \BackedEnum | null $navigationIcon = 'solar-settings-bold';
+
+    protected static string | \UnitEnum | null $navigationGroup = 'Settings';
+
+    protected static ?int $navigationSort = 0;
+
+    protected static ?string $slug = 'settings';
+
+    protected Width | string | null $maxContentWidth = Width::FiveExtraLarge;
+
+    /** @var array<string, mixed> | null */
+    public ?array $data = [];
+
+    public static function canAccess(): bool
+    {
+        // "View:Settings" is the permission Shield generates for this page.
+        return AdActions::canManage() || (bool) auth()->user()?->can('View:Settings');
+    }
+
+    public function boot(): void
+    {
+        // Livewire updates do not pass through the page's mount time check.
+        abort_unless(static::canAccess(), 403);
+    }
+
+    public function mount(): void
+    {
+        $this->fillForm();
+    }
+
+    private function settings(): AppSettings
+    {
+        return app(AppSettings::class);
+    }
+
+    private function fillForm(): void
+    {
+        $values = $this->settings()->current();
+        $values['ldap_encryption'] = match (true) {
+            $values['ldap_ssl'] => 'ssl',
+            $values['ldap_tls'] => 'tls',
+            default => 'none',
+        };
+        if ($values['log_channel'] === 'stack' && count($stack = config('logging.channels.stack.channels')) === 1) {
+            $values['log_channel'] = $stack[0];
+        }
+        $this->form->fill($values);
+    }
+
+    // ------------------------------------------------------------------ Form
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema
+            ->statePath('data')
+            ->disabled(! AdActions::canManage())
+            ->components([
+                Tabs::make('settings')->persistTabInQueryString()->tabs([
+                    Tab::make('Active Directory')->key('ldap', isInheritable: false)->icon('heroicon-o-server-stack')->schema($this->ldapSections()),
+                    Tab::make('Email')->key('mail', isInheritable: false)->icon('heroicon-o-envelope')->schema($this->mailSections()),
+                    Tab::make('Logging')->key('log', isInheritable: false)->icon('heroicon-o-document-text')->schema($this->logSections()),
+                    Tab::make('Remote access')->key('remote', isInheritable: false)->icon('heroicon-o-computer-desktop')->schema($this->remoteSections()),
+                ]),
+            ]);
+    }
+
+    private function ldapSections(): array
+    {
+        return [
+            $this->section('Connection', 'The domain controllers the panel talks to.')
+                ->headerActions([$this->testAction('testLdap', 'Test connection', fn () => $this->testLdap())])
+                ->schema([
+                    TagsInput::make('ldap_hosts')->label('Domain controllers')->required()->columnSpanFull()
+                        ->splitKeys([',', ' '])
+                        ->nestedRecursiveRules(['regex:/^[A-Za-z0-9.:_-]+$/'])
+                        ->placeholder('Name or IP address, then Enter')
+                        ->helperText('The next one is used when one does not answer.'),
+                    Select::make('ldap_encryption')->label('Encryption')->required()->selectablePlaceholder(false)
+                        ->options(['ssl' => 'LDAPS', 'tls' => 'StartTLS', 'none' => 'None'])
+                        ->helperText('Passwords can only be set over an encrypted connection.')
+                        ->live()
+                        ->afterStateUpdated(function (string $state, Get $get, $set) {
+                            if (in_array((int) $get('ldap_port'), [389, 636])) {
+                                $set('ldap_port', $state === 'ssl' ? 636 : 389);
+                            }
+                        }),
+                    $this->port('ldap_port'),
+                    $this->seconds('ldap_timeout', 'Timeout'),
+                    Toggle::make('ldap_sasl')->label('SASL bind')->inline(false),
+                ]),
+            $this->section('Account', 'Used to read and change the directory.')->schema([
+                TextInput::make('ldap_username')->label('Username')->required()->maxLength(1024)->autocomplete('off')
+                    ->helperText('DN or user principal name'),
+                $this->secret('ldap_password', 'Password'),
+                TextInput::make('ldap_base_dn')->label('Base DN')->required()->maxLength(1024)->columnSpanFull()
+                    ->placeholder('DC=example,DC=com')
+                    ->regex('/^\s*\w+\s*=.+/'),
+            ]),
+            $this->section('Import', 'Groups the import buttons work with.')->schema([
+                TextInput::make('ldap_admin_users')->label('Admin users group DN')->maxLength(1024)->columnSpanFull()
+                    ->helperText('Members of this group are imported as users of the panel.'),
+                TextInput::make('ldap_servers')->label('Computers group DN')->maxLength(1024)->columnSpanFull()
+                    ->helperText('Empty: every computer of the domain is imported.'),
+            ]),
+            $this->section('Cache', 'Listings are kept to make the panel faster.')->schema([
+                $this->seconds('ldap_cache_ttl', 'Keep listings for', 0, 86400)->helperText('0 turns the cache off.'),
+            ]),
+        ];
+    }
+
+    private function mailSections(): array
+    {
+        $smtp = fn (Get $get) => $get('mail_mailer') === 'smtp';
+
+        return [
+            $this->section('Delivery', 'How the panel sends email.')
+                ->headerActions([$this->testMailAction()])
+                ->schema([
+                    Select::make('mail_mailer')->label('Send with')->required()->selectablePlaceholder(false)->live()
+                        ->options($this->withCurrent([
+                            'smtp' => 'SMTP server',
+                            'sendmail' => 'Sendmail of this server',
+                            'log' => 'Do not send, write to the log',
+                        ], 'mail.default')),
+                ]),
+            $this->section('SMTP server')->visible($smtp)->schema([
+                TextInput::make('mail_host')->label('Server')->required()->maxLength(255)->regex('/^[A-Za-z0-9.:_-]+$/'),
+                $this->port('mail_port'),
+                Select::make('mail_scheme')->label('Encryption')->required()->selectablePlaceholder(false)
+                    ->options(['smtp' => 'STARTTLS, if the server offers it', 'smtps' => 'SSL/TLS (port 465)']),
+                TextInput::make('mail_username')->label('Username')->maxLength(255)->autocomplete('off')->columnStart(1)
+                    ->helperText('Empty: no login'),
+                $this->secret('mail_password', 'Password'),
+            ]),
+            $this->section('Sender')->schema([
+                TextInput::make('mail_from_address')->label('Address')->email()->required()->maxLength(255),
+                TextInput::make('mail_from_name')->label('Name')->maxLength(255),
+            ]),
+        ];
+    }
+
+    private function logSections(): array
+    {
+        return [
+            $this->section('Log', 'What is written down, and where.')->schema([
+                Select::make('log_level')->label('Level')->required()->selectablePlaceholder(false)->options(self::LOG_LEVELS)
+                    ->helperText('Less important messages are not written.'),
+                Select::make('log_channel')->label('Write to')->required()->selectablePlaceholder(false)->live()
+                    ->options(function () {
+                        $stack = config('logging.channels.stack.channels');
+
+                        return config('logging.default') === 'stack' && count($stack) > 1
+                            ? ['stack' => 'Several ('.implode(', ', $stack).')'] + self::LOG_CHANNELS
+                            : self::LOG_CHANNELS;
+                    }),
+                TextInput::make('log_days')->label('Keep files for')->suffix('days')->integer()->required()
+                    ->minValue(1)->maxValue(3650)
+                    ->visible(fn (Get $get) => $get('log_channel') === 'daily'),
+            ]),
+            $this->section('Active Directory')->schema([
+                Toggle::make('log_ldap')->label('Log directory operations')->columnSpanFull()
+                    ->helperText('Every connection, login and change, with the level Info or Debug.'),
+            ]),
+        ];
+    }
+
+    private function remoteSections(): array
+    {
+        return [
+            $this->section('Gateway', 'The program between the browser and guacd. Restart it after changing anything here.')
+                ->key('gateway')
+                ->headerActions([$this->testAction('testRemote', 'Check', fn () => $this->testRemote())])
+                ->schema([
+                    $this->secret('remote_key', 'Gateway key')->columnSpanFull()
+                        ->regex('/^[0-9a-fA-F]{64}$/')
+                        ->validationMessages(['regex' => 'The key has to be 64 hexadecimal characters.'])
+                        ->suffixAction(Action::make('generateKey')->label('Generate')->icon('heroicon-o-sparkles')
+                            ->visible(fn () => AdActions::canManage())
+                            ->action(fn ($set) => $set('remote_key', bin2hex(random_bytes(32))))),
+                    TextInput::make('remote_url')->label('Address for browsers')->maxLength(255)->columnSpanFull()
+                        ->regex('#^wss?://\S+$#')
+                        ->validationMessages(['regex' => 'The address has to start with ws:// or wss://.'])
+                        ->helperText('Empty: /remote-gateway on the host of the panel'),
+                    $this->address('remote_gateway_host', 'Listens on')->helperText('127.0.0.1 behind a web server, 0.0.0.0 without one'),
+                    $this->port('remote_gateway_port'),
+                    $this->address('remote_guacd_host', 'guacd address'),
+                    $this->port('remote_guacd_port', 'guacd port'),
+                ]),
+            $this->section('Computers', 'How computers are found.')->schema([
+                TextInput::make('dns_server')->label('DNS server')->ip()
+                    ->helperText('Looks up the computers. Empty: the DNS server of this machine'),
+                $this->seconds('remote_connect_timeout', 'Wait for an answer'),
+            ]),
+            $this->section('Windows (RDP)')->schema([
+                Select::make('remote_rdp_keyboard')->label('Keyboard layout')->required()->searchable()
+                    ->options($this->withCurrent(self::RDP_KEYBOARDS, 'remote.rdp_keyboard')),
+                Toggle::make('remote_rdp_ignore_certificate')->label('Accept any certificate')->inline(false)
+                    ->helperText('Needed when the computers use self-signed certificates.'),
+            ]),
+        ];
+    }
+
+    private function section(string $heading, ?string $description = null): Section
+    {
+        return Section::make($heading)->description($description)->columns(2);
+    }
+
+    private function port(string $name, string $label = 'Port'): TextInput
+    {
+        return TextInput::make($name)->label($label)->integer()->required()->minValue(1)->maxValue(65535);
+    }
+
+    private function address(string $name, string $label): TextInput
+    {
+        return TextInput::make($name)->label($label)->required()->maxLength(255)->regex('/^[A-Za-z0-9.:_-]+$/');
+    }
+
+    private function seconds(string $name, string $label, int $min = 1, int $max = 60): TextInput
+    {
+        return TextInput::make($name)->label($label)->suffix('seconds')->integer()->required()->minValue($min)->maxValue($max);
+    }
+
+    /** The stored value is never sent to the browser. */
+    private function secret(string $name, string $label): TextInput
+    {
+        return TextInput::make($name)->label($label)->password()->revealable()->maxLength(1024)->autocomplete('new-password')
+            ->placeholder(fn () => $this->settings()->hasSecret($name) ? 'Saved' : 'Not set')
+            ->helperText(fn () => $this->settings()->hasSecret($name) ? 'Leave empty to keep the saved one.' : null);
+    }
+
+    /** Keep a value that was set by hand selectable. */
+    private function withCurrent(array $options, string $key): array
+    {
+        $current = config($key);
+
+        return filled($current) ? $options + [$current => $current] : $options;
+    }
+
+    // --------------------------------------------------------------- Content
+
+    public function content(Schema $schema): Schema
+    {
+        return $schema->components([
+            Form::make([EmbeddedSchema::make('form')])
+                ->id('form')
+                ->livewireSubmitHandler('save')
+                ->footer([
+                    Actions::make([
+                        Action::make('save')->label('Save')->submit('save')->keyBindings(['mod+s'])
+                            ->visible(fn () => AdActions::canManage()),
+                    ])->sticky(),
+                ]),
+        ]);
+    }
+
+    /** Validated values of the form as options. */
+    private function values(): array
+    {
+        abort_unless(AdActions::canManage(), 403);
+        $values = $this->form->getState();
+        $encryption = Arr::pull($values, 'ldap_encryption');
+
+        return [...$values, 'ldap_ssl' => $encryption === 'ssl', 'ldap_tls' => $encryption === 'tls'];
+    }
+
+    public function save(): void
+    {
+        $changed = $this->settings()->save($this->values());
+        $this->fillForm(); // forget the secrets that were typed in
+
+        Log::info('Settings changed', ['by' => auth()->user()->name, 'options' => $changed]);
+        Notification::make()->title('Settings saved')->success()->send();
+
+        if (preg_grep('/^ldap_(?!admin_users|servers)/', $changed)) {
+            app(ActiveDirectory::class)->flush();
+            $this->report('', fn () => $this->testLdap(), 'Saved, but the directory cannot be used');
+        }
+        if (array_intersect($changed, ['remote_key', 'remote_gateway_host', 'remote_gateway_port', 'remote_guacd_host', 'remote_guacd_port'])) {
+            Notification::make()->title('Restart the remote access gateway')
+                ->body('It reads its settings when it starts.')->warning()->persistent()->send();
+        }
+    }
+
+    // ----------------------------------------------------------------- Tests
+
+    /** Try the values of the form without saving them. */
+    private function testAction(string $name, string $label, Closure $test): Action
+    {
+        return Action::make($name)->label($label)->icon('heroicon-o-signal')->color('gray')
+            ->visible(fn () => AdActions::canManage())
+            ->action(function () use ($label, $test) {
+                $this->useForm();
+                $this->report($label, $test, 'It does not work');
+            });
+    }
+
+    private function testMailAction(): Action
+    {
+        return Action::make('testMail')->label('Send test email')->icon('heroicon-o-paper-airplane')->color('gray')
+            ->visible(fn () => AdActions::canManage())
+            ->modalWidth('md')
+            ->modalSubmitActionLabel('Send')
+            ->schema([
+                TextInput::make('to')->label('Recipient')->email()->required()->default(fn () => auth()->user()->email),
+            ])
+            ->action(function (array $data) {
+                $this->useForm();
+                $this->report('Send test email', function () use ($data) {
+                    Mail::forgetMailers();
+                    Mail::raw('The email settings of '.config('app.name').' work.', fn ($message) => $message
+                        ->to($data['to'])->subject(config('app.name').' test email'));
+
+                    return config('mail.default') === 'log' ? 'Written to the log, not sent.' : 'Sent to '.$data['to'].'.';
+                }, 'The email could not be sent');
+            });
+    }
+
+    private function useForm(): void
+    {
+        $this->settings()->apply($this->settings()->complete($this->values()));
+    }
+
+    /** Tell the result of a test. Without a title only a failure is reported. */
+    private function report(string $title, Closure $test, string $failure): void
+    {
+        try {
+            $result = $test();
+        } catch (Throwable $e) {
+            Notification::make()->title($failure)->body(nl2br(e(ActiveDirectory::explain($e))))->danger()->persistent()->send();
+
+            return;
+        }
+        if ($title !== '') {
+            Notification::make()->title("$title: OK")->body(e($result))->success()->send();
+        }
+    }
+
+    private function testLdap(): string
+    {
+        $config = config('ldap.connections.'.config('ldap.default'));
+        $connection = new Connection($config);
+        $connection->connect();
+        if (! $connection->query()->find($config['base_dn'])) {
+            throw new RuntimeException('The login works, but the base DN does not exist.');
+        }
+
+        return 'Connected to '.$connection->getLdapConnection()->getHost();
+    }
+
+    private function testRemote(): string
+    {
+        $remote = app(RemoteAccess::class);
+        $problems = [];
+        if (! $remote->isConfigured()) {
+            $problems[] = 'The gateway key is missing.';
+        }
+
+        $host = config('remote.gateway_host');
+        $host = $host === '0.0.0.0' ? '127.0.0.1' : $host;
+        foreach (['The gateway' => [$host, config('remote.gateway_port')], 'guacd' => [config('remote.guacd_host'), config('remote.guacd_port')]] as $name => [$address, $port]) {
+            if (! $remote->isReachable($address, (int) $port)) {
+                $problems[] = "$name does not answer on $address:$port.";
+            }
+        }
+
+        $url = preg_replace('/^ws/', 'http', config('remote.url') ?: 'ws'.(request()->isSecure() ? 's' : '').'://'.request()->getHttpHost().'/remote-gateway');
+        try {
+            $status = Http::timeout(5)->withoutVerifying()->withoutRedirecting()->get($url)->status();
+            if ($status !== 426) { // the answer of the gateway to anything but a WebSocket
+                $problems[] = "The web server does not forward $url to the gateway (HTTP $status).";
+            }
+        } catch (Throwable) {
+            $problems[] = "$url cannot be reached from the server.";
+        }
+        if ($problems) {
+            throw new RuntimeException(implode("\n", $problems));
+        }
+
+        return 'The gateway and guacd are running, and browsers can reach the gateway.';
+    }
+}
