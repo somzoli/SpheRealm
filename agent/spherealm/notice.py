@@ -3,14 +3,19 @@
 The agent writes who is connected into notice.json and starts one window for every user who is
 logged in. The window belongs to that user, so it does not close by itself only when the file says
 so: it also disappears when the agent stops refreshing the file.
+
+On Linux the terminals people are logged in on get it as a line of text.
 """
 import json
 import logging
 import os
+import re
+import struct
 import subprocess
 import sys
 import time
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from .paths import LINUX, MACOS, NOTICE, PUBLIC, VERSION_DIR, WINDOWS, write
 from .shell import OpError, run
@@ -25,17 +30,22 @@ STALE = 20
 class Notice:
     def __init__(self):
         self.windows = {}  # desktop session => process
-        self.told = False
+        self.notified = {}  # desktop session without a window => who was told there
+        self.told = {}  # terminal => who was told there
+        self.own = set()  # terminals of the administrators themselves
 
     def update(self, people: list, text: str) -> str:
         """Show it while there are people. Returns what the administrator should know."""
         if not people:
             NOTICE.unlink(missing_ok=True)
             self.windows.clear()
-            self.told = False
+            self.notified.clear()
+            self.told.clear()
             return ''
         PUBLIC.mkdir(exist_ok=True)
         write(NOTICE, json.dumps({'people': people, 'text': text}))
+        if LINUX:
+            self._tell_terminals(people, text)
         try:
             found = desktops()
         except (OpError, OSError, ValueError) as error:
@@ -43,25 +53,103 @@ class Notice:
         problem = ''
         started = []
         for desktop in found:
+            if desktop['id'] in self.notified:
+                if not set(people) <= self.notified[desktop['id']] and notify(desktop, people, text):
+                    self.notified[desktop['id']] = set(people)
+                continue
             window = self.windows.get(desktop['id'])
             if window is not None and is_running(window):
                 continue
             try:
                 self.windows[desktop['id']] = start(desktop, command('notice'))  # also again, if the user closed it
-                started.append(desktop['id'])
+                started.append(desktop)
             except (OpError, OSError) as error:
                 log.warning('No notice for %s: %s', desktop, error)
                 problem = f'The notice cannot be shown: {error}'
         if started:
             time.sleep(1.5)  # a window that cannot open is gone by now
             for desktop in started:
-                if not is_running(self.windows[desktop]):
-                    del self.windows[desktop]
-                    problem = 'The notice cannot be shown: its window did not open.'
-        if not found and LINUX and not self.told:
-            run('wall', f'{text} ({", ".join(people)})', check=False)
-        self.told = True
-        return problem or ('shown' if found else 'nobody')
+                if not is_running(self.windows[desktop['id']]):
+                    del self.windows[desktop['id']]
+                    if LINUX and notify(desktop, people, text):
+                        self.notified[desktop['id']] = set(people)
+                    else:
+                        problem = 'The notice cannot be shown: its window did not open.'
+        return problem or ('shown' if found else 'terminal' if self.told else 'nobody')
+
+    def _tell_terminals(self, people: list, text: str) -> None:
+        """Once on every terminal, also on those where somebody logs in later."""
+        lines = terminals() - self.own
+        self.told = {line: told for line, told in self.told.items() if line in lines}
+        for line in lines:
+            if not set(people) <= self.told.get(line, set()) and echo(line, f'{text} ({", ".join(people)})'):
+                self.told[line] = set(people)
+
+
+def terminals() -> set:
+    """Terminals somebody is logged in on. New systems have no utmp, so systemd is asked too."""
+    found = set()
+    for program in (('who',), ('loginctl', 'list-sessions', '--no-legend')):
+        try:
+            found.update(re.findall(r'(?<!\S)(?:pts/\d+|tty\w+)(?!\S)', run(*program, timeout=5, check=False)))
+        except OpError:
+            pass  # not installed
+    # systemd does not know the terminal of an SSH connection, but sshd has it in its title.
+    for file in Path('/proc').glob('[0-9]*/cmdline'):
+        try:
+            title = re.match(rb'sshd(?:-session)?: \S+@(pts/\d+)', file.read_bytes())
+        except OSError:
+            continue  # it has ended
+        if title:
+            found.add(title.group(1).decode())
+    return {f'/dev/{line}' for line in found}
+
+
+def echo(line: str, text: str) -> bool:
+    """Write to a terminal. Not with wall: it does not tell whether anybody was reached."""
+    import fcntl
+    text = ''.join(character if character.isprintable() else ' ' for character in text)
+    try:
+        # A terminal that was stopped with Ctrl+S must not stop the agent.
+        descriptor = os.open(line, os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        try:
+            if struct.unpack('i', fcntl.ioctl(descriptor, 0x4B3B, bytes(4)))[0] == 1:  # KDGETMODE, KD_GRAPHICS
+                return False  # a desktop runs there, it has its own notice
+        except OSError:
+            pass  # not a console
+        os.write(descriptor, f'\r\n\a\r\n*** {text} ***\r\n\r\n'.encode())
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(descriptor)
+
+
+def notify(desktop: dict, people: list, text: str) -> bool:
+    """A notification of the desktop, where the window cannot open (Wayland without X, for example)."""
+    folder = desktop['variables'].get('XDG_RUNTIME_DIR') or f"/run/user/{desktop['uid']}"
+    desktop = {**desktop, 'variables': {'DBUS_SESSION_BUS_ADDRESS': f'unix:path={folder}/bus', **desktop['variables']}}
+    body = escape(f'{text} ({", ".join(people)})')
+    name = 'org.freedesktop.Notifications'
+    for program in (
+        ['notify-send', '--app-name=SpheRealm', '--urgency=critical', '--', 'SpheRealm', body],
+        ['gdbus', 'call', '--session', '--dest', name, '--object-path', '/org/freedesktop/Notifications', '--method', f'{name}.Notify',
+         '--', '"SpheRealm"', '0', '""', '"SpheRealm"', json.dumps(body, ensure_ascii=False), '[]', "{'urgency': <byte 2>}", '0'],
+    ):
+        try:
+            process = start(desktop, program)
+        except OSError:
+            continue  # not installed
+        try:
+            if process.wait(5) == 0:
+                return True
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    return False
 
 
 def command(*arguments: str) -> list:
@@ -79,6 +167,8 @@ def desktops() -> list:
         info = os.stat('/dev/console')
         return [{'id': info.st_uid, 'uid': info.st_uid}] if info.st_uid else []
     found = {}
+    with open('/proc/net/unix', encoding='utf-8', errors='replace') as file:
+        sockets = {line.split()[-1].lstrip('@') for line in file}
     # The variables of the desktop are only known by the programs that run on it.
     for process in Path('/proc').glob('[0-9]*'):
         try:
@@ -89,14 +179,24 @@ def desktops() -> list:
             values = {os.fsdecode(name): os.fsdecode(value) for name, value in pairs}
         except OSError:
             continue
-        if not values.get('DISPLAY'):
+        # Only desktops that are there: not the display of an ssh -X, nor one a tmux still remembers.
+        display = re.fullmatch(r'(?:unix)?:(\d+)(?:\.\d+)?', values.get('DISPLAY', ''))
+        if not display or f'/tmp/.X11-unix/X{display.group(1)}' not in sockets:
+            values.pop('DISPLAY', None)
+        wayland = values.get('WAYLAND_DISPLAY')
+        if wayland and os.path.join(values.get('XDG_RUNTIME_DIR') or f'/run/user/{uid}', wayland) not in sockets:
+            del values['WAYLAND_DISPLAY']
+        name = values.get('DISPLAY') or values.get('WAYLAND_DISPLAY')
+        if not name:
             continue
         variables = {name: values[name] for name in (
-            'DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'HOME', 'WAYLAND_DISPLAY', 'XDG_SESSION_TYPE') if values.get(name)}
-        key = f"{uid}/{values['DISPLAY']}"
+            'DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'HOME', 'WAYLAND_DISPLAY', 'XDG_SESSION_TYPE', 'DBUS_SESSION_BUS_ADDRESS') if values.get(name)}
+        key = f'{uid}/{name}'
         if key not in found or len(variables) > len(found[key]['variables']):
             found[key] = {'id': key, 'uid': uid, 'variables': variables}
-    return list(found.values())
+    # Some programs of a Wayland desktop do not know its X display: it is still one desktop.
+    with_x = {desktop['uid'] for desktop in found.values() if 'DISPLAY' in desktop['variables']}
+    return [desktop for desktop in found.values() if 'DISPLAY' in desktop['variables'] or desktop['uid'] not in with_x]
 
 
 def start(desktop: dict, program: list, system: bool = False):

@@ -14,6 +14,7 @@ import struct
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 import zlib
 from pathlib import Path
@@ -23,7 +24,7 @@ SOURCE = Path(__file__).resolve().parents[2] / 'agent'
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SOURCE))
 
-from spherealm import api, paths, screen, service, shell, update  # noqa: E402
+from spherealm import api, notice, paths, screen, service, shell, terminal, update  # noqa: E402
 from spherealm.ops import OPS, certificates, files, processes  # noqa: E402
 from spherealm.remote import helper, keys  # noqa: E402
 from spherealm.shell import OpError  # noqa: E402
@@ -120,7 +121,8 @@ class ScreenTest(unittest.TestCase):
             async def send(data):
                 got.append(data)
             view = screen.Screen(send)
-            with mock.patch.object(screen, 'find_desktop', lambda: {}), mock.patch.object(screen, 'Helper', Helper):
+            with mock.patch.object(screen, 'find_desktop', lambda: {}), mock.patch.object(screen, 'Helper', Helper), \
+                    mock.patch.object(screen, 'LINUX', False):
                 view.start(display=0, quality='fast')
                 for _ in range(500):
                     if view.writer is None:
@@ -135,9 +137,128 @@ class ScreenTest(unittest.TestCase):
     def test_desktop_without_a_way_to_show_it_is_told(self):
         wayland = {'id': 'a', 'uid': 1000, 'variables': {'DISPLAY': ':0', 'WAYLAND_DISPLAY': 'wayland-0'}}
         with mock.patch.multiple(screen, LINUX=True, MACOS=False, WINDOWS=False):
-            for found, text in (([wayland], 'Wayland'), ([], 'Terminal')):
+            for found, text in (([wayland], 'Wayland'), ([], 'Nobody')):
                 with mock.patch.object(screen.notice, 'desktops', lambda found=found: found), self.assertRaisesRegex(OpError, text):
                     screen.find_desktop()
+                with mock.patch.object(screen.notice, 'desktops', lambda found=found: found):
+                    self.assertIn(text, screen.no_desktop())
+        with mock.patch.multiple(screen, LINUX=False, MACOS=True, WINDOWS=False), mock.patch.object(screen.notice, 'desktops', lambda: []):
+            self.assertEqual('', screen.no_desktop(), 'only Linux has a terminal instead')
+
+
+@unittest.skipIf(sys.platform == 'win32', 'terminals are for Unix')
+class NoticeTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name, value in {'PUBLIC': Path(folder.name), 'NOTICE': Path(folder.name, 'notice.json'), 'LINUX': True}.items():
+            patch = mock.patch.object(notice, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_terminals_are_told_once_and_again_about_somebody_new(self):
+        told, lines = [], {'/dev/pts/1', '/dev/pts/2'}
+        with mock.patch.object(notice, 'terminals', lambda: set(lines)), mock.patch.object(notice, 'desktops', list), \
+                mock.patch.object(notice, 'echo', lambda line, text: told.append((line, text)) or True):
+            it = notice.Notice()
+            it.own = {'/dev/pts/2'}  # of the administrator
+            self.assertEqual('terminal', it.update(['Ann'], 'Remote'))
+            self.assertEqual('terminal', it.update(['Ann'], 'Remote'))
+            lines.add('/dev/pts/3')  # logs in later
+            it.update(['Ann'], 'Remote')
+            self.assertEqual([('/dev/pts/1', 'Remote (Ann)'), ('/dev/pts/3', 'Remote (Ann)')], told)
+            it.update(['Ann', 'Bob'], 'Remote')
+            it.update(['Bob'], 'Remote')
+            self.assertEqual(4, len(told))
+            lines.clear()
+            self.assertEqual('nobody', it.update(['Bob'], 'Remote'))
+
+    def test_desktop_without_a_window_gets_a_notification_once(self):
+        desktop = {'id': 'a', 'uid': 1000, 'variables': {'WAYLAND_DISPLAY': 'wayland-0'}}
+        with mock.patch.multiple(notice, terminals=set, desktops=lambda: [desktop], start=mock.Mock(), is_running=lambda window: False), \
+                mock.patch.object(notice.time, 'sleep'), mock.patch.object(notice, 'notify', return_value=True) as notify:
+            it = notice.Notice()
+            self.assertEqual(['shown', 'shown'], [it.update(['Ann'], 'Remote') for _ in range(2)])
+            notify.assert_called_once()
+            notify.return_value = False
+            self.assertIn('did not open', notice.Notice().update(['Ann'], 'Remote'))
+
+    def test_lists_of_who_and_systemd_are_read(self):
+        answers = {'who': 'ann  pts/0  2026-12-21 10:00 (10.0.0.1)\nbob  :0  2026-12-21\nttyx  tty3  2026-12-21\n',
+                   'loginctl': '  4 1000 ann -     pts/0\n  5 1001 eve seat0 tty2 active no -\n  6 1001 eve - - active no -\n'}
+        with mock.patch.object(notice, 'run', lambda program, *_, **__: answers[program]):
+            self.assertLessEqual({'/dev/pts/0', '/dev/tty3', '/dev/tty2'}, notice.terminals())
+
+    def test_text_cannot_control_the_terminal(self):
+        import tty
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        tty.setraw(slave)
+        self.assertTrue(notice.echo(os.ttyname(slave), 'Távoli\x1b[2J\n(Ann)'))
+        self.assertEqual('\r\n\a\r\n*** Távoli [2J (Ann) ***\r\n\r\n', os.read(master, 1000).decode())
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'Only Linux gets a terminal')
+class TerminalTest(unittest.TestCase):
+    def open(self, program, scenario):
+        """Run a scenario(terminal, wait_for) with a stand-in for login."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        Path(folder.name, 'login').write_text(f'#!/bin/sh\n{program}\n')
+        Path(folder.name, 'login').chmod(0o755)
+
+        async def main():
+            got = []
+
+            async def send(data):
+                got.append(data)
+
+            async def wait_for(text):
+                for _ in range(500):
+                    if text in b''.join(part[1:] for part in got):
+                        return
+                    await asyncio.sleep(0.01)
+                self.fail(f'{text} is not in {got}')
+            it = terminal.Terminal(send)
+            it.start(100, 30)
+            try:
+                await scenario(it, wait_for)
+            finally:
+                await it.stop()
+            return got
+
+        command = lambda *arguments: [sys.executable, '-I', '-B', str(SOURCE / 'main.py'), *arguments]  # noqa: E731
+        with mock.patch.object(terminal.notice, 'command', command), \
+                mock.patch.object(terminal, 'environment', lambda: {'PATH': f"{folder.name}:{os.environ['PATH']}"}):
+            return asyncio.run(main())
+
+    def test_it_is_a_terminal_that_can_be_used(self):
+        async def scenario(it, wait_for):
+            await wait_for(b'30 100')
+            it.input([{'t': 'size', 'cols': 90, 'rows': 20}, {'t': 'data', 'data': 'árvíz\r'}])
+            await wait_for('got árvíz 20 90'.encode())
+            await asyncio.wait_for(it.task, 10)
+
+        got = self.open('stty size; : > /dev/tty || exit; read line; echo "got $line $(stty size)"', scenario)
+        self.assertTrue(all(part[:1] == terminal.OUTPUT for part in got))
+        self.assertEqual(terminal.OUTPUT, got[-1])  # the end
+
+    def test_programs_end_with_it(self):
+        pids = []
+
+        async def scenario(it, wait_for):
+            await wait_for(b'ready')
+            pids.append(int(Path(self.pid).read_text()))
+
+        with tempfile.TemporaryDirectory() as folder:
+            self.pid = f'{folder}/pid'
+            self.open(f'echo $$ > {self.pid}; echo ready; exec sleep 60', scenario)
+        for _ in range(300):
+            if not Path(f'/proc/{pids[0]}').exists() or ') Z' in Path(f'/proc/{pids[0]}/stat').read_text():
+                return
+            time.sleep(0.01)
+        self.fail('It still runs')
 
 
 class PowerShellTest(unittest.TestCase):

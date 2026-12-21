@@ -44,7 +44,8 @@ class SpheRealmAgent extends HTMLElement {
             opened: (notice) => {
                 const told = {
                     shown: 'The user sees a notice about it.',
-                    nobody: 'Nobody is logged in on the screen of the computer, so there is no notice.',
+                    terminal: 'The users logged in on a terminal were told about it.',
+                    nobody: 'Nobody is logged in on the computer, so there is no notice.',
                 }[notice];
                 this.#state('good', 'Connected', told ?? h('span', { className: 'sa-bad' }, notice));
                 this.#show(this.names[location.hash.slice(1)] ? location.hash.slice(1) : Object.keys(this.names)[0]);

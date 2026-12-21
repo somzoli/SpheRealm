@@ -18,8 +18,9 @@ from .notice import REFRESH, Notice, command
 from .ops import OPS, files
 from .ops.system import addresses, os_name
 from .paths import DATA, WINDOWS, load_config, name_program, read_versions, save_config
-from .screen import Screen, clean_up, secure_attention
+from .screen import Screen, clean_up, no_desktop, secure_attention
 from .shell import OpError
+from .terminal import Terminal
 from .ws import BINARY, TEXT, Closed, WebSocket
 
 log = logging.getLogger('agent')
@@ -28,7 +29,7 @@ CHECK_EVERY = 3600
 SILENCE = 90  # seconds without a ping from the gateway
 TRY_FOR = 300  # seconds an update has to connect to the panel
 QUIET_OPS = ('file.chunk', 'file.read')
-SCREEN_OPS = ('screen.start', 'screen.stop', 'screen.secure')  # they need the connection
+SCREEN_OPS = ('screen.start', 'screen.stop', 'screen.secure', 'terminal.start', 'terminal.stop')  # they need the connection
 
 
 class Restart(Exception):
@@ -44,6 +45,7 @@ class Agent:
         self.sessions = {}  # id => name of the administrator
         self.streams = {}  # id of a session => number of its binary messages
         self.screens = {}  # id of a session => Screen
+        self.terminals = {}  # id of a session => Terminal
         self.tunnels = {}  # number => writer of the local connection
         self.tasks = set()
         self.offer = None
@@ -135,9 +137,9 @@ class Agent:
                 self.start(self.answer(message))
             elif action == 'input':
                 # Here and not in a task, so the keys keep their order. Never logged: it contains passwords.
-                screen = self.screens.get(message['s'])
-                if screen:
-                    screen.input(message['e'])
+                target = self.screens.get(message['s']) or self.terminals.get(message['s'])
+                if target:
+                    target.input(message['e'])
             elif action == 'open':
                 self.start(self.begin_session(message))
             elif action == 'close':
@@ -172,6 +174,7 @@ class Agent:
         log.info('%s disconnected', user)
         self.streams.pop(session, None)
         await self.stop_screen(session)
+        await self.stop_terminal(session)
         await asyncio.to_thread(files.forget, session)
         if not self.sessions:
             await self.refresh_notice()
@@ -179,6 +182,7 @@ class Agent:
     async def refresh_notice(self) -> str:
         people = sorted(set(self.sessions.values()))
         text = self.config.get('notice') or 'This computer is being accessed remotely.'
+        self.notice.own = {terminal.line for terminal in self.terminals.values()}
         try:
             return await asyncio.to_thread(self.notice.update, people, text)
         except Exception as error:  # the administrator has to know that the user was not told
@@ -191,22 +195,50 @@ class Agent:
             if self.sessions:
                 await self.refresh_notice()
 
-    async def start_screen(self, session: str, display: int = 0, quality: str = 'balanced') -> None:
+    def stream(self, session: str):
+        """A function that sends bytes to the browser of a session."""
         number = self.streams.get(session)
         if number is None:
             raise OpError('The gateway of the panel is too old for this: restart it on the server.')
+        head = struct.pack('>I', number)
+
+        async def send(data: bytes) -> None:
+            if self.socket:
+                try:
+                    await self.socket.send(head + data, BINARY)
+                except Closed:
+                    pass  # receive() notices it too
+
+        return send
+
+    async def start_screen(self, session: str, display: int = 0, quality: str = 'balanced') -> dict:
+        """Tells why a terminal has to be used instead, if there is no desktop that can be shown."""
+        send = self.stream(session)
+        await self.stop_terminal(session)
         if session not in self.screens:
-            head = struct.pack('>I', number)
-
-            async def send(data: bytes) -> None:
-                if self.socket:
-                    try:
-                        await self.socket.send(head + data, BINARY)
-                    except Closed:
-                        pass  # receive() notices it too
-
-            self.screens[session] = Screen(send)
+            reason = await asyncio.to_thread(no_desktop)
+            if reason:
+                return {'terminal': reason}
+            if session not in self.sessions:
+                raise OpError('The session is over.')
+            self.screens.setdefault(session, Screen(send))
         self.screens[session].start(display=int(display), quality=str(quality))
+        return {}
+
+    async def start_terminal(self, session: str, cols: int = 80, rows: int = 24) -> None:
+        send = self.stream(session)
+        await self.stop_screen(session)
+        await self.stop_terminal(session)
+        if session not in self.sessions:
+            raise OpError('The session is over.')
+        terminal = Terminal(send)
+        terminal.start(cols, rows)
+        self.terminals[session] = terminal
+
+    async def stop_terminal(self, session: str) -> None:
+        terminal = self.terminals.pop(session, None)
+        if terminal:
+            await terminal.stop()
 
     async def stop_screen(self, session: str) -> None:
         screen = self.screens.pop(session, None)
@@ -229,9 +261,13 @@ class Agent:
                 hidden = {key: value for key, value in args.items() if key not in ('data', 'password', 'session')}
                 log.info('%s: %s %s', user, operation, json.dumps(hidden, ensure_ascii=False)[:500])
             if operation == 'screen.start':
-                await self.start_screen(message['s'], **args)
+                reply['data'] = await self.start_screen(message['s'], **args)
             elif operation == 'screen.stop':
                 await self.stop_screen(message['s'])
+            elif operation == 'terminal.start':
+                await self.start_terminal(message['s'], **args)
+            elif operation == 'terminal.stop':
+                await self.stop_terminal(message['s'])
             elif operation == 'screen.secure':
                 await asyncio.to_thread(secure_attention)
             else:

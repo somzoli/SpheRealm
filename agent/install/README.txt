@@ -13,7 +13,7 @@ asks for Screen Recording, and for Accessibility (mouse and keyboard). Turn on S
 in both lists of System Settings, Privacy & Security, then connect again. After an update of Python
 macOS asks again. An entry called python3... is from an earlier version and can be removed.
 
-Linux, remote control: needs an Xorg session and libXtst. Wayland does not allow it.
+Linux, remote control: needs an Xorg session and libXtst. Without a desktop, or with Wayland, a terminal opens instead.
 
 macOS: the file manager only reaches the folders of the users (Desktop, Documents...) after
 Full Disk Access was given to

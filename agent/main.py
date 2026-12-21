@@ -24,12 +24,15 @@ def main() -> int:
     if command == 'screen':  # screen ORDER_FILE: shows and controls the desktop it runs on
         from spherealm.remote.helper import run
         return run(sys.argv[2])
+    if command == 'terminal':  # the login of a terminal in the browser
+        from spherealm.terminal import login
+        return login()
     if command == 'check':  # can this version start with this Python?
         import spherealm.agent  # noqa: F401
         import spherealm.remote.helper  # noqa: F401
         print('ok')
         return 0
-    print('Usage: main.py run | install FOLDER | uninstall | notice | screen FILE | check', file=sys.stderr)
+    print('Usage: main.py run | install FOLDER | uninstall | notice | screen FILE | terminal | check', file=sys.stderr)
     return 2
 
 

@@ -76,7 +76,8 @@ class Screen:
             lasted = time.monotonic() - started
             if lasted < 5 or (problem == last and lasted < 30):
                 log.warning('%s', problem)
-                await self.send(b'\0' + json.dumps({'error': problem}).encode())
+                # The page opens a terminal instead, where there is one.
+                await self.send(b'\0' + json.dumps({'error': problem, **({'terminal': True} if LINUX else {})}).encode())
                 return
             last = problem
             await asyncio.sleep(1)
@@ -143,14 +144,24 @@ def find_desktop() -> dict:
     found = notice.desktops()
     if not found:
         raise OpError('Nobody is logged in on the screen of this Mac, and its login screen cannot be shown. Use Desktop (VNC).' if MACOS
-                      else 'Nobody is logged in to a graphical desktop of this computer. Use Terminal (SSH).')
+                      else 'Nobody is logged in to a graphical desktop of this computer.')
     if LINUX:
         usable = [desktop for desktop in found if not is_wayland(desktop['variables'])]
         if not usable:
             raise OpError('This desktop uses Wayland, which does not let other programs see or control the screen. '
-                          'Choose an Xorg session at the login, or use Terminal (SSH).')
+                          'Choose an Xorg session at the login to see it.')
         return usable[0]
     return found[0]
+
+
+def no_desktop() -> str:
+    """Why a terminal has to be used on this computer instead of its screen, or nothing."""
+    if LINUX:
+        try:
+            find_desktop()
+        except OpError as error:
+            return str(error)
+    return ''
 
 
 def is_wayland(variables: dict) -> bool:
