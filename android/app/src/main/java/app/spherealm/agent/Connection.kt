@@ -150,6 +150,7 @@ class Connection(
             when {
                 session !in sessions -> throw IOException("The session is over.")
                 message.optString("op") == "system.info" -> answer.put("data", device.info())
+                message.optString("op") == "app.list" -> answer.put("data", device.apps())
                 else -> throw IOException("The agent of a phone cannot do this.")
             }
             answer.put("ok", true)

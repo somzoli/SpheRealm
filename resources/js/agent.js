@@ -1,7 +1,7 @@
 // <spherealm-agent>: manages a computer through its agent.
 import { Connection } from './agent/connection.js';
 import { screen } from './agent/screen.js';
-import { button, h } from './agent/ui.js';
+import { button, h, icon } from './agent/ui.js';
 import * as others from './agent/views.js';
 
 const views = { ...others, screen };
@@ -11,7 +11,7 @@ const TABS = {
 };
 
 // The app on a phone only tells about the device.
-const MOBILE_TABS = { device: 'Overview' };
+const MOBILE_TABS = { device: 'Overview', apps: 'Apps' };
 
 class SpheRealmAgent extends HTMLElement {
     connectedCallback() {
@@ -20,9 +20,9 @@ class SpheRealmAgent extends HTMLElement {
         this.message = h('div', { className: 'sa-message', role: 'alert', hidden: true });
         this.tabs = h('div', { className: 'sa-tabs', role: 'tablist', onkeydown: (event) => this.#arrows(event) }, Object.entries(this.names).map(([name, label]) => h('button', {
             type: 'button', role: 'tab', id: `sa-tab-${name}`, 'aria-controls': 'sa-panel', onclick: () => this.#show(name),
-        }, label)));
+        }, icon(name === 'device' ? 'phone' : name), label)));
         this.panel = h('div', { id: 'sa-panel', className: 'sa-panel', role: 'tabpanel' });
-        this.replaceChildren(this.status, this.tabs, this.message, this.panel);
+        this.replaceChildren(h('div', { className: 'sa-head' }, this.tabs, this.status), this.message, this.panel);
         this.#open();
     }
 
@@ -32,29 +32,34 @@ class SpheRealmAgent extends HTMLElement {
         this.connection?.close();
     }
 
+    #state(kind, text, ...more) {
+        this.status.replaceChildren(h('span', { className: `sa-state ${kind && `sa-is-${kind}`}` }, text), ...more);
+    }
+
     async #open() {
         this.gone = false;
         this.message.hidden = true;
-        this.status.replaceChildren('Connecting…');
+        this.#state('', 'Connecting…');
         this.connection = new Connection({
             opened: (notice) => {
-                this.status.replaceChildren(h('span', { className: 'sa-good' }, '● Connected'), ' ', {
+                const told = {
                     shown: 'The user sees a notice about it.',
                     nobody: 'Nobody is logged in on the screen of the computer, so there is no notice.',
-                }[notice] ?? h('span', { className: 'sa-bad' }, notice));
+                }[notice];
+                this.#state('good', 'Connected', told ?? h('span', { className: 'sa-bad' }, notice));
                 this.#show(this.names[location.hash.slice(1)] ? location.hash.slice(1) : Object.keys(this.names)[0]);
             },
             picture: (data) => this.view?.picture?.(data),
             closed: (reason) => {
                 this.view?.stop?.();
-                this.status.replaceChildren(h('span', { className: 'sa-bad' }, '● Disconnected'), ` ${reason || 'The connection was lost.'} `, button('Connect again', () => this.#open()));
+                this.#state('bad', 'Disconnected', reason || 'The connection was lost.', button('Connect again', () => this.#open(), '', 'refresh'));
             },
         });
         try {
             const url = await (await this.#page()).call('connection');
             if (!this.gone) this.connection.open(url);
         } catch {
-            this.status.replaceChildren(h('span', { className: 'sa-bad' }, 'The panel does not answer. '), button('Try again', () => this.#open()));
+            this.#state('bad', 'Disconnected', 'The panel does not answer.', button('Try again', () => this.#open(), '', 'refresh'));
         }
     }
 
@@ -87,7 +92,7 @@ class SpheRealmAgent extends HTMLElement {
             say: (text, problem) => this.#say(text, problem),
         });
         view.element.hidden = true;
-        const waiting = h('p', { className: 'sa-note' }, 'Loading…');
+        const waiting = h('div', { className: 'sa-loading', role: 'status', 'aria-label': 'Loading' }, h('span'), h('span'), h('span'));
         this.panel.replaceChildren(waiting, view.element);
         await this.#run(() => view.load());
         if (this.view === view) {

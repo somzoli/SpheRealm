@@ -1,32 +1,105 @@
 import { bytes, crumbs, date, duration } from './format.js';
-import { ask, button, h, Table } from './ui.js';
+import { ask, badge, button, card, h, icon, iconButton, Table, tile, usage } from './ui.js';
 
 // Every view gets { call, run, say, computer } and returns { element, load(), stop() }.
 // run(work) shows what went wrong; say(text) tells that something is done.
 
-const meter = (used, total) => h('span', {}, `${bytes(used)} of ${bytes(total)} `, h('meter', { min: 0, max: total, high: total * 0.9, value: used }));
-const show = (list, facts) => list.replaceChildren(...Object.entries(facts).flatMap(([name, value]) => [h('dt', {}, name), h('dd', {}, value)]));
+const yes = (value) => (value === null || value === undefined ? null : value ? 'Yes' : 'No');
+const list = (values) => values?.join(', ') || null;
+const flag = (value, good, bad, kind = 'warn') => (value === null || value === undefined ? null : value ? badge(good, 'good') : badge(bad, kind));
 
-/** A phone or tablet. */
+/** A phone or tablet. Older versions of the app only send a part of it. */
 export function device({ call, run }) {
-    const list = h('dl', { className: 'sa-facts' });
+    const tiles = h('div', { className: 'sa-tiles' });
+    const cards = h('div', { className: 'sa-cards' });
     const load = async () => {
         const info = await call('system.info');
-        const { level, charging } = info.battery;
-        show(list, {
-            Name: info.hostname, Device: `${info.manufacturer} ${info.model}`, System: info.os,
-            'Security update': info.security_patch || 'Unknown', Network: info.network, 'IP address': info.addresses.join(', ') || 'None',
-            Battery: level === null ? 'Unknown' : `${level} %${charging ? ', charging' : ''}`,
-            Processors: `${info.cpus} (${info.arch})`, Memory: meter(info.memory_used, info.memory_total),
-            ...Object.fromEntries(info.disks.map((disk) => [disk.path, meter(disk.used, disk.total)])),
-            Running: duration(info.uptime), 'Screen lock': info.secure_lock ? 'On' : 'Off', Agent: info.agent,
-        });
+        const { battery, hardware = {}, software = {}, display, connection, sim, security = {} } = info;
+        tiles.replaceChildren(
+            battery.level === null ? tile('battery', 'Battery', 'Unknown') : tile('battery', 'Battery', `${battery.level}%`, {
+                part: battery.level / 100, warning: battery.level <= 15 && !battery.charging ? 'Low' : null,
+                note: [battery.charging ? `Charging${battery.source ? ` (${battery.source})` : ''}` : 'On battery', battery.saver && 'saver on'].filter(Boolean).join(', '),
+            }),
+            usage('memory', 'Memory', info.memory_used, info.memory_total),
+            ...info.disks.map((disk) => usage('disk', disk.path, disk.used, disk.total)),
+            tile('clock', 'Running', duration(info.uptime), { note: `since ${date(Date.now() - info.uptime * 1000)}` }));
+        const patch = info.security_patch && (Date.now() - new Date(info.security_patch)) / 86400_000;
+        cards.replaceChildren(...[
+            card('phone', 'Device', {
+                Name: info.hostname, Maker: info.manufacturer, Model: info.model, 'Code name': hardware.device, Chip: hardware.chip,
+                Processors: `${info.cpus} (${info.arch})`, Cameras: hardware.cameras, 'Built in': list(hardware.features),
+            }),
+            card('software', 'System', {
+                Version: software.sdk ? `${info.os} (API ${software.sdk})` : info.os, Build: software.build, Kernel: software.kernel, Baseband: software.baseband,
+                Bootloader: software.bootloader, Language: software.language, 'Time zone': software.timezone, Agent: info.agent,
+            }),
+            card('security', 'Security', {
+                'Screen lock': flag(info.secure_lock, 'On', 'Off', 'bad'),
+                'Security update': info.security_patch ? h('span', {}, info.security_patch, ' ', patch > 180 && badge('Old', 'warn')) : 'Unknown',
+                Encrypted: flag(security.encrypted, 'Yes', 'No', 'bad'),
+                Rooted: security.rooted === undefined ? null : security.rooted ? badge('Signs found', 'bad') : badge('No signs', 'good'),
+                'Developer options': security.developer === undefined ? null : security.developer ? badge('On', 'warn') : 'Off',
+                'USB debugging': security.adb === undefined ? null : security.adb ? badge('On', 'warn') : 'Off',
+                'Agent in the background': flag(security.background, 'Allowed', 'May be stopped'),
+            }),
+            card('wifi', 'Network', {
+                Connection: info.network, Internet: connection && flag(connection.internet, 'Works', 'Not checked'), 'IP address': list(info.addresses) ?? 'None',
+                Gateway: connection?.gateway, DNS: list(connection?.dns), 'Private DNS': connection?.private_dns,
+                Speed: connection?.speed && `${connection.speed} Mbit/s`, Band: connection?.frequency && `${connection.frequency >= 5925 ? 6 : connection.frequency >= 4900 ? 5 : 2.4} GHz`,
+                Signal: connection?.signal && `${connection.signal} dBm`, Metered: yes(connection?.metered),
+            }),
+            sim && card('sim', 'Mobile', {
+                SIM: sim.ready ? 'Ready' : 'None or locked', Operator: sim.operator, Network: sim.network === sim.operator ? null : sim.network, Country: sim.country, Roaming: yes(sim.roaming),
+            }),
+            card('battery', 'Battery', {
+                Health: battery.health, Temperature: battery.temperature && `${battery.temperature} °C`, Voltage: battery.voltage && `${battery.voltage} V`,
+                Technology: battery.technology, 'Charge cycles': battery.cycles,
+            }),
+            display && card('display', 'Display', {
+                Resolution: `${display.width} × ${display.height}`, Density: `${display.density} dpi`, 'Refresh rate': `${display.rate} Hz`, 'Dark mode': display.dark ? 'On' : 'Off',
+            }),
+        ].filter(Boolean));
     };
-    return { element: h('div', {}, list, h('div', { className: 'sa-bar' }, button('Refresh', () => run(load)))), load };
+    return { element: h('div', {}, h('div', { className: 'sa-bar' }, button('Refresh', () => run(load), '', 'refresh')), tiles, cards), load };
+}
+
+const STORES = { 'com.android.vending': 'Play Store', 'com.sec.android.app.samsungapps': 'Galaxy Store', 'com.huawei.appmarket': 'AppGallery', 'com.xiaomi.mipicks': 'GetApps', 'org.fdroid.fdroid': 'F-Droid' };
+
+/** The installed apps of a phone. */
+export function apps({ call, run }) {
+    let all = [];
+    const system = h('input', { type: 'checkbox', className: 'sa-switch', onchange: () => draw() });
+    const table = new Table([
+        { key: 'name', label: 'Name', show: (app) => h('div', {}, h('div', { className: 'sa-strong sa-break' }, app.name, ' ', !app.enabled && badge('Off')), h('div', { className: 'sa-sub' }, app.package)) },
+        { key: 'version', label: 'Version', show: (app) => h('span', { className: 'sa-break' }, app.version) },
+        { key: 'from', label: 'Installed from', show: (app) => (app.outside ? badge(app.from, 'warn') : h('span', { className: 'sa-nowrap' }, app.from)) },
+        { key: 'updated', label: 'Updated', number: true, show: (app) => date(app.updated) },
+        { key: 'size', label: 'Size', number: true, show: (app) => bytes(app.size) },
+    ], { sort: 'name', empty: 'No apps.' });
+    const draw = () => table.set(system.checked ? all : all.filter((app) => !app.system));
+    const load = async () => {
+        let found;
+        try {
+            found = await call('app.list');
+        } catch (error) {
+            if (!/cannot do this/.test(error.message)) throw error;
+            throw new Error('This version of the app does not send the list of apps. Install the new version on the device.');
+        }
+        all = found.map((app) => ({
+            ...app, outside: !app.system && !STORES[app.source],
+            from: app.system ? 'Part of the system' : STORES[app.source] ?? (!app.source || /packageinstaller$/.test(app.source) ? 'A file' : app.source),
+        }));
+        draw();
+    };
+    return {
+        element: h('div', {}, h('div', { className: 'sa-bar' }, table.search('Search apps'), button('Refresh', () => run(load), '', 'refresh'), h('label', { className: 'sa-check' }, system, 'Show system apps')), table.element),
+        load,
+    };
 }
 
 export function overview({ call, run, say, computer }) {
-    const list = h('dl', { className: 'sa-facts' });
+    const tiles = h('div', { className: 'sa-tiles' });
+    const cards = h('div', { className: 'sa-cards' });
     const power = async (action, label) => {
         if (await ask(`${label} ${computer}?`, 'Unsaved work of its users is lost.', { confirm: label, danger: true })) {
             await run(async () => {
@@ -35,20 +108,22 @@ export function overview({ call, run, say, computer }) {
             });
         }
     };
+    const load = async () => {
+        const info = await call('system.info');
+        tiles.replaceChildren(
+            usage('memory', 'Memory', info.memory_used, info.memory_total),
+            ...info.disks.map((disk) => usage('disk', disk.path, disk.used, disk.total)),
+            tile('clock', 'Running', duration(info.uptime), { note: `since ${date(Date.now() - info.uptime * 1000)}` }));
+        cards.replaceChildren(
+            card('screen', 'Computer', { 'Host name': info.hostname, System: info.os, Kernel: info.kernel, Processors: `${info.cpus} (${info.arch})` }),
+            card('wifi', 'Network', { 'IP address': list(info.addresses) ?? 'None' }),
+            card('users', 'Logged in', { Users: list(info.users) ?? 'Nobody' }));
+    };
 
     return {
-        element: h('div', {}, list, h('div', { className: 'sa-bar' },
-            button('Restart', () => power('restart', 'Restart')), button('Shut down', () => power('shutdown', 'Shut down'), 'sa-danger'))),
-        async load() {
-            const info = await call('system.info');
-            const facts = {
-                'Host name': info.hostname, System: info.os, Kernel: `${info.kernel} (${info.arch})`, 'IP address': info.addresses.join(', '),
-                Processors: info.cpus, Memory: meter(info.memory_used, info.memory_total), Running: duration(info.uptime),
-                'Logged in': info.users.join(', ') || 'Nobody',
-                ...Object.fromEntries(info.disks.map((disk) => [disk.path, meter(disk.used, disk.total)])),
-            };
-            show(list, facts);
-        },
+        element: h('div', {}, h('div', { className: 'sa-bar' }, button('Refresh', () => run(load), '', 'refresh'), h('span', { className: 'sa-space' }),
+            button('Restart', () => power('restart', 'Restart'), '', 'refresh'), button('Shut down', () => power('shutdown', 'Shut down'), 'sa-danger', 'power')), tiles, cards),
+        load,
     };
 }
 
@@ -83,11 +158,11 @@ export function processes({ call, run, say }) {
         { key: 'state', label: 'State' }, { key: 'priority', label: 'Priority' },
     ], { sort: 'cpu', descending: true, limit: 300, actions: (row) => [button('End', () => end(row)), more(row)] });
     const load = async () => table.set(await call('process.list'));
-    const automatic = h('input', { type: 'checkbox' });
+    const automatic = h('input', { type: 'checkbox', className: 'sa-switch' });
 
     return {
-        element: h('div', {}, h('div', { className: 'sa-bar' }, table.search('Search processes'), button('Refresh', () => run(load)),
-            h('label', {}, automatic, ' Refresh every 5 seconds')), table.element),
+        element: h('div', {}, h('div', { className: 'sa-bar' }, table.search('Search processes'), button('Refresh', () => run(load), '', 'refresh'),
+            h('label', { className: 'sa-check' }, automatic, 'Refresh every 5 seconds')), table.element),
         async load() {
             await load();
             let busy = false;
@@ -116,21 +191,21 @@ export function services({ call, run, say }) {
     };
     const table = new Table([
         { key: 'name', label: 'Name' }, { key: 'description', label: 'Description' },
-        { key: 'state', label: 'State', show: (row) => h('span', { className: row.running ? 'sa-good' : '' }, row.state) }, { key: 'start', label: 'Start' },
+        { key: 'state', label: 'State', show: (row) => badge(row.state, row.running ? 'good' : '') }, { key: 'start', label: 'Start' },
     ], { actions: (row) => [
-        row.running ? button('Stop', () => control(row, 'stop', 'Stop')) : button('Start', () => control(row, 'start', 'Start')),
-        row.running && button('Restart', () => control(row, 'restart', 'Restart')),
+        row.running ? iconButton('Stop', () => control(row, 'stop', 'Stop'), 'stop') : iconButton('Start', () => control(row, 'start', 'Start'), 'play'),
+        row.running && iconButton('Restart', () => control(row, 'restart', 'Restart'), 'refresh'),
         /^(disabled|Disabled)$/.test(row.start) ? button('Enable', () => control(row, 'enable', 'Enable')) : button('Disable', () => control(row, 'disable', 'Disable')),
     ] });
 
-    return { element: h('div', {}, h('div', { className: 'sa-bar' }, table.search('Search services'), button('Refresh', () => run(load))), table.element), load };
+    return { element: h('div', {}, h('div', { className: 'sa-bar' }, table.search('Search services'), button('Refresh', () => run(load), '', 'refresh')), table.element), load };
 }
 
 export function logs({ call, run }) {
     const source = h('select', { className: 'sa-input sa-wide', 'aria-label': 'Log' });
     const text = h('input', { className: 'sa-input', type: 'search', placeholder: 'Only with this text', 'aria-label': 'Only with this text' });
     const lines = h('select', { className: 'sa-input', 'aria-label': 'Number of entries' }, [200, 500, 2000, 5000].map((count) => h('option', { value: count }, `Last ${count}`)));
-    const errors = h('input', { type: 'checkbox' });
+    const errors = h('input', { type: 'checkbox', className: 'sa-switch' });
     const result = h('div');
     const read = async () => {
         result.replaceChildren(h('p', { className: 'sa-note' }, 'Reading…'));
@@ -144,7 +219,7 @@ export function logs({ call, run }) {
         if (log.entries) {
             const table = new Table([
                 { key: 'time', label: 'Time' },
-                { key: 'level', label: 'Level', show: (row) => h('span', { className: row.severity === 1 || row.severity === 2 ? 'sa-bad' : '' }, row.level) },
+                { key: 'level', label: 'Level', show: (row) => badge(row.level, row.severity === 1 || row.severity === 2 ? 'bad' : '') },
                 { key: 'source', label: 'Source' }, { key: 'id', label: 'Event', number: true },
                 { key: 'message', label: 'Message', show: (row) => h('details', {}, h('summary', {}, row.message.split('\n')[0] || '(no text)'), h('pre', {}, row.message)) },
             ], { sort: 'time', descending: true, empty: 'No events.', limit: 2000 });
@@ -161,7 +236,7 @@ export function logs({ call, run }) {
     text.onkeydown = ({ key }) => key === 'Enter' && run(read);
 
     return {
-        element: h('div', {}, h('div', { className: 'sa-bar' }, source, text, lines, h('label', {}, errors, ' Errors only'), button('Read', () => run(read))), result),
+        element: h('div', {}, h('div', { className: 'sa-bar' }, source, text, lines, h('label', { className: 'sa-check' }, errors, 'Errors only'), button('Read', () => run(read), '', 'refresh')), result),
         async load() {
             const groups = Map.groupBy ? Map.groupBy(await call('log.sources'), (item) => item.group) : new Map([['Logs', await call('log.sources')]]);
             source.replaceChildren(...[...groups].map(([label, items]) => h('optgroup', { label }, items.map((item) => h('option', { value: item.id }, item.label)))));
@@ -265,14 +340,14 @@ export function files({ call, run, say }) {
 
     const table = new Table([
         { key: 'order', label: 'Name', show: (entry) => entry.folder
-            ? button(`📁 ${entry.name}`, () => run(() => open(entry.path)), 'sa-link')
-            : h('span', {}, `📄 ${entry.name}`, entry.link && ' (link)') },
+            ? button(entry.name, () => run(() => open(entry.path)), 'sa-link sa-entry', 'folder')
+            : h('span', { className: 'sa-entry' }, icon('file'), entry.name, entry.link && ' (link)') },
         { key: 'size', label: 'Size', number: true, show: (entry) => bytes(entry.size) },
         { key: 'modified', label: 'Changed', number: true, show: (entry) => date(entry.modified * 1000) },
         { key: 'owner', label: 'Owner' }, { key: 'mode', label: 'Permissions' },
     ], { empty: 'The folder is empty.', actions: (entry) => [
-        !entry.folder && button('Download', () => run(() => download(entry))),
-        button('Rename', () => rename(entry)), button('Delete', () => remove(entry)),
+        !entry.folder && iconButton('Download', () => run(() => download(entry)), 'download'),
+        iconButton('Rename', () => rename(entry), 'rename'), iconButton('Delete', () => remove(entry), 'delete', 'sa-risky'),
     ] });
 
     const element = h('div', {
@@ -281,8 +356,8 @@ export function files({ call, run, say }) {
             event.preventDefault();
             if (event.dataTransfer.files.length) run(() => upload([...event.dataTransfer.files]));
         },
-    }, places, h('div', { className: 'sa-bar' }, table.search('Search in this folder'), button('Upload', () => picker.click(), 'sa-primary'),
-        button('New folder', create), button('Refresh', () => run(reload)), picker), progress, table.element);
+    }, places, h('div', { className: 'sa-bar' }, table.search('Search in this folder'), button('Upload', () => picker.click(), 'sa-primary', 'upload'),
+        button('New folder', create, '', 'newfolder'), button('Refresh', () => run(reload), '', 'refresh'), picker), progress, table.element);
 
     return { element, load: () => open('') };
 }
@@ -291,7 +366,7 @@ export function certificates({ call, run, say }) {
     const store = h('select', { className: 'sa-input', 'aria-label': 'Store', onchange: () => run(list) });
     let stores = [];
     const editable = () => stores.find(({ id }) => id === store.value)?.editable;
-    const add = button('Add', () => picker.click(), 'sa-primary');
+    const add = button('Add', () => picker.click(), 'sa-primary', 'plus');
     const picker = h('input', { type: 'file', hidden: true, accept: '.pem,.crt,.cer,.der,.p12,.pfx', onchange: () => run(upload) });
 
     const list = async () => {
@@ -329,11 +404,11 @@ export function certificates({ call, run, say }) {
         return h('span', { className: days < 0 ? 'sa-bad' : days < 30 ? 'sa-warn' : '' }, date(item.until), days < 0 ? ' (expired)' : '');
     };
     const table = new Table([
-        { key: 'name', label: 'Name', show: (item) => h('details', {}, h('summary', {}, item.name, item.key ? ' 🔑' : ''),
+        { key: 'name', label: 'Name', show: (item) => h('details', {}, h('summary', {}, item.name, ' ', item.key && badge('Private key')),
             h('dl', { className: 'sa-facts' }, Object.entries({ Subject: item.subject, Issuer: item.issuer, Serial: item.serial, 'Valid from': date(item.from), 'SHA-1': item.id, 'SHA-256': item.sha256 })
                 .flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)]))) },
         { key: 'issuer', label: 'Issuer' }, { key: 'until', label: 'Valid until', show: until },
-    ], { empty: 'No certificates.', actions: (item) => [button('Download', () => save(item)), editable() && button('Delete', () => remove(item))] });
+    ], { empty: 'No certificates.', actions: (item) => [iconButton('Download', () => save(item), 'download'), editable() && iconButton('Delete', () => remove(item), 'delete', 'sa-risky')] });
 
     return {
         element: h('div', {}, h('div', { className: 'sa-bar' }, store, table.search('Search certificates'), add, picker), table.element),
@@ -346,15 +421,15 @@ export function certificates({ call, run, say }) {
 }
 
 export function settings({ call, run, say }) {
-    const element = h('div');
+    const element = h('div', { className: 'sa-cards' });
     const load = async () => {
         const groups = {};
         (await call('setting.list')).forEach((item) => (groups[item.group] ??= []).push(item));
-        element.replaceChildren(...Object.entries(groups).map(([name, items]) => h('fieldset', { className: 'sa-settings' }, h('legend', {}, name), items.map(row))));
+        element.replaceChildren(...Object.entries(groups).map(([name, items]) => h('section', { className: 'sa-card sa-settings' }, h('h3', {}, icon('settings'), name), items.map(row))));
     };
     const row = (item) => {
         const id = `setting-${item.key}`;
-        const field = item.type === 'toggle' ? h('input', { id, type: 'checkbox', checked: item.value })
+        const field = item.type === 'toggle' ? h('input', { id, type: 'checkbox', className: 'sa-switch', checked: item.value })
             : item.type === 'select' ? h('select', { id, className: 'sa-input' }, item.options.map(([value, label]) => h('option', { value, selected: String(value) === String(item.value) }, label)))
                 : h('input', { id, className: 'sa-input', value: item.value });
         const value = () => (item.type === 'toggle' ? field.checked : field.value);

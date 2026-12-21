@@ -63,8 +63,8 @@ export function screen({ call, input, run, say, computer }) {
         canvas.focus();
     };
 
-    const bar = h('div', { className: 'sa-bar' }, displays, quality, keys, button('Type the clipboard', paste), button('Full screen', () => run(fullscreen)),
-        button('Start again', () => start()));
+    const bar = h('div', { className: 'sa-bar' }, displays, quality, keys, button('Type the clipboard', paste, '', 'clipboard'), button('Full screen', () => run(fullscreen), '', 'fullscreen'),
+        button('Start again', () => start(), '', 'refresh'));
     const frame = h('div', { className: 'sa-frame' }, canvas);
 
     const start = () => run(async () => {

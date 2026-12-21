@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">SpheRealm Agent</string>
     <string name="not_enrolled">This device is not connected to a panel.\n\nScan the QR code from Settings, Agents in the panel with the camera, then choose “Open the app” on the page.</string>
-    <string name="what_it_does">Administrators of the panel can see the name, model, system, battery, memory, storage and network addresses of this device. They cannot see your files, messages or screen. You are notified while somebody looks at it.</string>
+    <string name="what_it_does">Administrators of the panel can see the hardware, system, security settings, battery, memory, storage, network, mobile operator and the list of installed apps of this device. They cannot see your files, messages, location or screen. You are notified while somebody looks at it.</string>
     <string name="battery">Allow running in the background</string>
     <string name="battery_why">Android may stop the connection to save the battery. Allow it to keep the device reachable.</string>
     <string name="notifications">Allow notifications</string>
