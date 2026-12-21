@@ -1,17 +1,19 @@
 // <spherealm-agent>: manages a computer through its agent.
 import { Connection } from './agent/connection.js';
+import { mirror } from './agent/phone-screen.js';
 import { screen } from './agent/screen.js';
 import { button, h, icon } from './agent/ui.js';
 import * as others from './agent/views.js';
 
-const views = { ...others, screen };
+const views = { ...others, mirror, screen };
 const TABS = {
     overview: 'Overview', screen: 'Remote control', processes: 'Processes', services: 'Services', logs: 'Logs',
     files: 'Files', certificates: 'Certificates', settings: 'Settings',
 };
 
-// The app on a phone only tells about the device.
-const MOBILE_TABS = { device: 'Overview', apps: 'Apps' };
+// The app on a phone tells about the device and shows its screen, but controls nothing.
+const MOBILE_TABS = { device: 'Overview', mirror: 'Screen', apps: 'Apps' };
+const ICONS = { device: 'phone', mirror: 'screen' }; // of the tabs with another name
 
 class SpheRealmAgent extends HTMLElement {
     connectedCallback() {
@@ -20,7 +22,7 @@ class SpheRealmAgent extends HTMLElement {
         this.message = h('div', { className: 'sa-message', role: 'alert', hidden: true });
         this.tabs = h('div', { className: 'sa-tabs', role: 'tablist', onkeydown: (event) => this.#arrows(event) }, Object.entries(this.names).map(([name, label]) => h('button', {
             type: 'button', role: 'tab', id: `sa-tab-${name}`, 'aria-controls': 'sa-panel', onclick: () => this.#show(name),
-        }, icon(name === 'device' ? 'phone' : name), label)));
+        }, icon(ICONS[name] ?? name), label)));
         this.panel = h('div', { id: 'sa-panel', className: 'sa-panel', role: 'tabpanel' });
         this.replaceChildren(h('div', { className: 'sa-head' }, this.tabs, this.status), this.message, this.panel);
         this.#open();

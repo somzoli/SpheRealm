@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">SpheRealm Agent</string>
     <string name="not_enrolled">This device is not connected to a panel.\n\nScan the QR code from Settings, Agents in the panel with the camera, then choose “Open the app” on the page.</string>
-    <string name="what_it_does">Administrators of the panel can see the hardware, system, security settings, battery, memory, storage, network, mobile operator and the list of installed apps of this device. They cannot see your files, messages, location or screen. You are notified while somebody looks at it.</string>
+    <string name="what_it_does">Administrators of the panel can see the hardware, system, security settings, battery, memory, storage, network, mobile operator and the list of installed apps of this device. They cannot see your files, messages or location. You are notified while somebody looks at it.\n\nThey can ask to see your screen. It is only shown after you allow it, each time, and you can stop it whenever you like. While it is shown they see everything on it, also messages and notifications.</string>
     <string name="battery">Allow running in the background</string>
     <string name="battery_why">Android may stop the connection to save the battery. Allow it to keep the device reachable.</string>
     <string name="notifications">Allow notifications</string>
@@ -25,4 +25,24 @@
     <string name="channel_sessions">Administrators</string>
     <string name="session_title">%1$s is connected to this device</string>
     <string name="session_text">They can see information about the device.</string>
+    <string name="channel_screen">Showing the screen</string>
+    <string name="screen_title">%1$s asks to see your screen</string>
+    <string name="screen_question">They will see everything on it, also messages and notifications, until you stop it.</string>
+    <string name="screen_allow">Allow</string>
+    <string name="screen_refuse">Refuse</string>
+    <string name="screen_shown">%1$s sees your screen</string>
+    <string name="screen_shown_text">Everything on it is visible to them.</string>
+    <string name="screen_stop">Stop</string>
+    <string name="control_name">SpheRealm remote control</string>
+    <string name="control_description">Lets administrators of your organization touch the screen, press Back and Home, and type, while you show them your screen. They have to ask every time, and you can stop it. It reads nothing by itself.</string>
+    <string name="control_off">Remote control is off: administrators can only look at the screen. To let them use the device too, turn on “SpheRealm remote control” in the settings of accessibility. They still have to ask every time.</string>
+    <string name="control_on">Remote control is on: when you show your screen, the administrator can also touch it and type. Turn it off in the settings of accessibility.</string>
+    <string name="control_turn_on">Turn on remote control</string>
+    <string name="control_settings">Settings of accessibility</string>
+    <string name="control_restricted">If Android says it is a restricted setting: open App info, tap ⋮ in the corner, choose “Allow restricted settings”, then try again.</string>
+    <string name="app_info">App info</string>
+    <string name="control_title">%1$s asks to see and control your screen</string>
+    <string name="control_question">They will see everything on it, also messages and notifications, and can use the device until you stop it.</string>
+    <string name="control_shown">%1$s sees and controls your screen</string>
+    <string name="control_shown_text">They can see everything and use the device.</string>
 </resources>

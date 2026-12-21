@@ -5,9 +5,11 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString.Companion.toByteString
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
@@ -21,14 +23,18 @@ import kotlin.random.Random
 class Connection(
     private val identity: Identity,
     private val device: Device,
+    private val screen: ScreenShare,
     private val onState: (State) -> Unit,
     /** Tells the user who is connected. Returns what the administrator should know about it. */
     private val onSessions: (Collection<String>) -> String,
 ) {
+    /** An administrator. Binary messages for the browser start with the number. */
+    private class Session(val user: String, val number: Int)
+
     enum class State { CONNECTING, CONNECTED, OFFLINE, REMOVED }
 
     private val thread = Executors.newSingleThreadScheduledExecutor()
-    private val sessions = LinkedHashMap<String, String>() // id => name of the administrator
+    private val sessions = LinkedHashMap<String, Session>()
     private var socket: WebSocket? = null
     private var retry: ScheduledFuture<*>? = null
     private var wait = 1L
@@ -123,6 +129,7 @@ class Connection(
 
     private fun endSessions() {
         if (sessions.isNotEmpty()) {
+            sessions.keys.forEach(screen::left)
             sessions.clear()
             onSessions(emptyList())
         }
@@ -132,11 +139,20 @@ class Connection(
         val session = message.optString("s")
         when (message.optString("t")) {
             "open" -> {
-                sessions[session] = message.optString("user")
-                from.send(JSONObject().put("t", "opened").put("s", session).put("notice", onSessions(sessions.values.distinct())).toString())
+                sessions[session] = Session(message.optString("user"), message.optInt("n"))
+                from.send(JSONObject().put("t", "opened").put("s", session).put("notice", onSessions(people())).toString())
             }
-            "close" -> if (sessions.remove(session) != null) onSessions(sessions.values.distinct())
-            "req" -> from.send(answer(message, session).toString())
+            "close" -> if (sessions.remove(session) != null) {
+                screen.left(session)
+                onSessions(people())
+            }
+            "req" -> from.send(answer(from, message, session).toString())
+            "input" -> message.optJSONArray("e")?.let { events ->
+                for (index in 0 until events.length()) {
+                    val event = events.optJSONObject(index) ?: continue
+                    if (event.optString("t") == "ack") screen.shown(session) else screen.control(session, event)
+                }
+            }
             "check" -> checkIn()
             "tunnel" -> from.send(
                 JSONObject().put("t", "tunnel-open").put("n", message.getInt("n")).put("ok", false).put("error", "A phone has no service to connect to.").toString(),
@@ -144,11 +160,21 @@ class Connection(
         }
     }
 
-    private fun answer(message: JSONObject, session: String): JSONObject {
+    private fun people() = sessions.values.map { it.user }.distinct()
+
+    private fun showScreen(to: WebSocket, id: String, session: Session, quality: String) {
+        val number = ByteBuffer.allocate(4).putInt(session.number).array()
+        screen.start(ScreenShare.Viewer(id, session.user, quality) { to.send((number + it).toByteString()) })
+    }
+
+    private fun answer(from: WebSocket, message: JSONObject, session: String): JSONObject {
         val answer = JSONObject().put("t", "res").put("s", session).put("id", message.opt("id"))
         return try {
             when {
                 session !in sessions -> throw IOException("The session is over.")
+                // Only asks. What the user answered comes with the pictures.
+                message.optString("op") == "screen.start" -> showScreen(from, session, sessions.getValue(session), message.optJSONObject("args")?.optString("quality").orEmpty())
+                message.optString("op") == "screen.stop" -> screen.left(session)
                 message.optString("op") == "system.info" -> answer.put("data", device.info())
                 message.optString("op") == "app.list" -> answer.put("data", device.apps())
                 else -> throw IOException("The agent of a phone cannot do this.")
