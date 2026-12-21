@@ -8,6 +8,7 @@ import time
 
 from ..paths import LINUX, MACOS, WINDOWS
 from ..shell import OpError, as_list, powershell, run
+from .details import details
 
 
 def os_name() -> str:
@@ -102,7 +103,7 @@ def info() -> dict:
     return {
         'hostname': socket.gethostname(), 'os': os_name(), 'kernel': platform.release(), 'arch': platform.machine(),
         'cpus': os.cpu_count(), 'memory_total': total, 'memory_used': used, 'uptime': int(uptime),
-        'addresses': addresses(), 'disks': disks(), 'users': users(),
+        'addresses': addresses(), 'disks': disks(), 'users': users(), **details(),
     }
 
 

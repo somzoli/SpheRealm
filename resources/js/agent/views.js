@@ -5,6 +5,7 @@ import { ask, badge, button, card, h, icon, iconButton, Table, tile, usage } fro
 // run(work) shows what went wrong; say(text) tells that something is done.
 
 const yes = (value) => (value === null || value === undefined ? null : value ? 'Yes' : 'No');
+const known = (value) => value !== null && value !== undefined;
 const list = (values) => values?.join(', ') || null;
 const flag = (value, good, bad, kind = 'warn') => (value === null || value === undefined ? null : value ? badge(good, 'good') : badge(bad, kind));
 
@@ -109,15 +110,49 @@ export function overview({ call, run, say, computer }) {
         }
     };
     const load = async () => {
+        // Older versions of the agent only send a part of it, and no computer knows everything.
         const info = await call('system.info');
-        tiles.replaceChildren(
+        const { battery, load: busy, cpu, displays } = info;
+        const [hardware, software, security, connection] = [info.hardware, info.software, info.security, info.connection].map((part) => part ?? {});
+        tiles.replaceChildren(...[
+            // Windows tells how busy the processors are, the others how many processes want one.
+            known(cpu) && tile('processes', 'Processors', `${cpu}%`, { part: cpu / 100, note: `${info.cpus} processors`, warning: cpu >= 90 ? 'Busy' : null }),
+            known(busy) && tile('processes', 'Load', busy.toFixed(2), { part: busy / info.cpus, note: `on ${info.cpus} processors`, warning: busy > info.cpus ? 'Busy' : null }),
             usage('memory', 'Memory', info.memory_used, info.memory_total),
             ...info.disks.map((disk) => usage('disk', disk.path, disk.used, disk.total)),
-            tile('clock', 'Running', duration(info.uptime), { note: `since ${date(Date.now() - info.uptime * 1000)}` }));
-        cards.replaceChildren(
-            card('screen', 'Computer', { 'Host name': info.hostname, System: info.os, Kernel: info.kernel, Processors: `${info.cpus} (${info.arch})` }),
-            card('wifi', 'Network', { 'IP address': list(info.addresses) ?? 'None' }),
-            card('users', 'Logged in', { Users: list(info.users) ?? 'Nobody' }));
+            battery && tile('battery', 'Battery', `${battery.level}%`, {
+                part: battery.level / 100, warning: battery.level <= 15 && !battery.charging ? 'Low' : null, note: battery.charging ? 'Plugged in' : 'On battery',
+            }),
+            tile('clock', 'Running', duration(info.uptime), { note: `since ${date(Date.now() - info.uptime * 1000)}` }),
+        ].filter(Boolean));
+        cards.replaceChildren(...[
+            card('screen', 'Computer', {
+                'Host name': info.hostname, Maker: hardware.manufacturer, Model: hardware.model, 'Serial number': hardware.serial, Chip: hardware.chip,
+                Cores: hardware.cores, Processors: `${info.cpus} (${info.arch})`, Graphics: list(hardware.graphics), Firmware: hardware.firmware,
+                'Virtual machine': hardware.virtual,
+            }),
+            card('software', 'System', {
+                System: software.edition ?? info.os, Release: software.release, Build: software.build, Kernel: info.kernel, Installed: software.installed,
+                'Last update': software.updated, Restart: software.restart ? badge('Needed', 'warn') : software.restart === false ? 'Not needed' : null,
+                Domain: software.domain, Language: software.language, 'Time zone': software.timezone, Agent: info.agent,
+            }),
+            card('security', 'Security', {
+                Firewall: flag(security.firewall, 'On', 'Off'), 'Disk encryption': flag(security.encrypted, 'On', 'Off'),
+                'Secure Boot': flag(security.secure_boot, 'On', 'Off'), TPM: flag(security.tpm, 'Ready', 'Not ready'),
+                Antivirus: list(security.antivirus), 'Defender real-time protection': flag(security.realtime, 'On', 'Off'),
+                'System Integrity Protection': flag(security.integrity, 'On', 'Off', 'bad'), Gatekeeper: flag(security.gatekeeper, 'On', 'Off', 'bad'),
+                'Access control': security.protection,
+            }),
+            card('wifi', 'Network', {
+                Connection: connection.kind, Interface: connection.interface, 'IP address': list(info.addresses) ?? 'None', Gateway: connection.gateway,
+                DNS: list(connection.dns), 'MAC address': connection.mac, Speed: connection.speed && `${connection.speed} Mbit/s`,
+            }),
+            battery && card('battery', 'Battery', {
+                Health: battery.health, 'Capacity left': battery.capacity && `${battery.capacity}% of the original`, 'Charge cycles': battery.cycles, Technology: battery.technology,
+            }),
+            displays && card('display', 'Displays', Object.fromEntries(displays.map(({ name, mode }, index) => [`Display ${index + 1}`, [name, mode].filter(Boolean).join(', ')]))),
+            card('users', 'Logged in', { Users: list(info.users) ?? 'Nobody' }),
+        ].filter(Boolean));
     };
 
     return {

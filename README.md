@@ -122,6 +122,7 @@ A program on the computers that connects to the panel, so no port has to be open
 - The agent has the rights of the system, so using it needs the `Manage:Agent` permission (custom permission of the role, created by `php artisan shield:generate --all --option=permissions --panel=admin`). Others get the SSH, RDP or VNC button.
 
 ### What it can do
+- Overview: hardware (with the serial number), system, security (firewall, disk encryption, Secure Boot, antivirus), load, memory, disks, network, battery, displays and who is logged in. What a computer does not tell is left out.
 - Processes (end, pause, priority), services, logs (Event Viewer, journal and /var/log, MacOs system log), files (upload, download, rename, move, delete), certificates, the most used settings, restart and shutdown
 - Remote control: the screen, the mouse and the keyboard, without RDP or VNC turned on. Display, quality, key combinations, typing the clipboard, full screen
 - Desktop (RDP, VNC) and terminal (SSH) through the same connection: Remote Desktop, Screen Sharing or the SSH server has to be turned on, but may be closed in the firewall.

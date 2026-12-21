@@ -25,7 +25,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(SOURCE))
 
 from spherealm import api, notice, paths, screen, service, shell, terminal, update  # noqa: E402
-from spherealm.ops import OPS, certificates, files, processes  # noqa: E402
+from spherealm.ops import OPS, certificates, details, files, processes  # noqa: E402
 from spherealm.remote import helper, keys  # noqa: E402
 from spherealm.shell import OpError  # noqa: E402
 
@@ -359,6 +359,36 @@ class CertificatesTest(unittest.TestCase):
 
 
 @unittest.skipIf(sys.platform == 'win32', 'signals are for Unix')
+class OverviewTest(unittest.TestCase):
+    def test_computer_is_described(self):
+        info = OPS['system.info']()
+        json.dumps(info)
+        self.assertGreater(info['memory_total'], info['memory_used'])
+        for part in ('hardware', 'software', 'security'):
+            self.assertIsInstance(info[part], dict)
+
+    @unittest.skipIf(paths.WINDOWS, 'One script reads everything there')
+    def test_a_part_that_fails_leaves_the_others(self):
+        def broken():
+            raise ValueError('no such thing')
+
+        with mock.patch.dict(details.UNIX, {'hardware': broken, 'battery': lambda: {'level': 50}}), self.assertLogs('spherealm', 'WARNING'):
+            found = details.details()
+        self.assertEqual({'level': 50}, found['battery'])
+        self.assertIn('security', found)
+
+    def test_placeholders_of_makers_are_left_out(self):
+        for text in ('To Be Filled By O.E.M.', 'Default string', 'System Serial Number', '0000000', '', None):
+            self.assertIsNone(details._real(text), text)
+        self.assertEqual('OptiPlex 7010', details._real('OptiPlex 7010 '))
+
+    def test_linux_connection_is_read(self):
+        with mock.patch.object(details, '_out', return_value='default via 10.0.0.1 dev eth7 proto dhcp metric 100\n'), \
+                mock.patch.object(details, '_read', side_effect=lambda path: 'nameserver 10.0.0.2' if str(path) == '/etc/resolv.conf' else ''):
+            found = details._linux_connection()
+        self.assertEqual(('eth7', '10.0.0.1', ['10.0.0.2'], None), tuple(found[key] for key in ('interface', 'gateway', 'dns', 'speed')))
+
+
 class ProcessTest(unittest.TestCase):
     def test_process_is_listed_and_ended(self):
         process = subprocess.Popen(['sleep', '60'])
