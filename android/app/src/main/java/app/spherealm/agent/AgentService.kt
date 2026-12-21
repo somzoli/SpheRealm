@@ -109,20 +109,20 @@ class AgentService : Service(), ScreenShare.User {
     // ---------------------------------------------------------------------- Screen
 
     /** Android does not let an app in the background open anything, so the user has to touch the notification. */
-    override fun ask(viewer: ScreenShare.Viewer, control: Boolean): Boolean {
+    override fun ask(viewer: ScreenShare.Viewer): Boolean {
         if (!notifications.areNotificationsEnabled() || notifications.getNotificationChannel(SCREEN)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val allow = PendingIntent.getActivity(this, 1, ScreenActivity.intent(this, viewer.session), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val text = getString(if (control) R.string.control_question else R.string.screen_question)
-        notifications.notify(3, builder(SCREEN).setContentTitle(getString(if (control) R.string.control_title else R.string.screen_title, viewer.name)).setContentText(text)
+        val text = getString(R.string.screen_question)
+        notifications.notify(3, builder(SCREEN).setContentTitle(getString(R.string.screen_title, viewer.name)).setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(allow)
             .addAction(action(R.string.screen_refuse, orderLater(REFUSE, viewer))).addAction(action(R.string.screen_allow, allow)).build())
         return true
     }
 
-    override fun shown(viewer: ScreenShare.Viewer, control: Boolean) {
+    override fun shown(viewer: ScreenShare.Viewer) {
         main.post { publish(viewer) }
         stayForeground(true)
-        notifications.notify(3, builder(SCREEN).setContentTitle(getString(if (control) R.string.control_shown else R.string.screen_shown, viewer.name)).setContentText(getString(if (control) R.string.control_shown_text else R.string.screen_shown_text))
+        notifications.notify(3, builder(SCREEN).setContentTitle(getString(R.string.screen_shown, viewer.name)).setContentText(getString(R.string.screen_shown_text))
             .addAction(action(R.string.screen_stop, orderLater(STOP, viewer))).build())
     }
 

@@ -121,17 +121,6 @@ class MainActivity : Activity() {
                     button(R.string.screen_stop) { startService(AgentService.order(this, AgentService.STOP, viewer.session)) }
                 }
                 text(getString(R.string.what_it_does))
-                if (ControlService.isOn(this)) {
-                    text(getString(R.string.control_on))
-                    button(R.string.control_settings, ::accessibility)
-                } else {
-                    text(getString(R.string.control_off))
-                    button(R.string.control_turn_on, ::accessibility)
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        text(getString(R.string.control_restricted))
-                        button(R.string.app_info) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
-                    }
-                }
                 if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
                     text(getString(R.string.notifications_why))
                     button(R.string.notifications) {
@@ -161,10 +150,6 @@ class MainActivity : Activity() {
     private fun add(view: View) = content.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
         bottomMargin = (16 * resources.displayMetrics.density).toInt()
     })
-
-    private fun accessibility() {
-        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-    }
 
     private fun askForNotifications() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)

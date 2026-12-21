@@ -59,13 +59,4 @@ class AgentTest {
         assertEquals(1080 to 2400, ScreenShare.fit(1080, 2400, 2400))
         assertEquals(720 to 1280, ScreenShare.fit(720, 1280, 2400))
     }
-
-    @Test fun typingChangesTheText() {
-        assertEquals(ControlService.Edit("abXc", 3), ControlService.insert("abc", 2, 2, "X"))
-        assertEquals(ControlService.Edit("aXd", 2), ControlService.insert("abcd", 1, 3, "X"))
-        assertEquals(ControlService.Edit("ac", 1), ControlService.deleteBack("abc", 2, 2))
-        assertEquals(ControlService.Edit("a", 1), ControlService.deleteBack("a\uD83D\uDE00", 3, 3)) // one emoji, two chars
-        assertEquals(ControlService.Edit("ad", 1), ControlService.deleteBack("abcd", 1, 3))
-        assertNull(ControlService.deleteBack("abc", 0, 0))
-    }
 }

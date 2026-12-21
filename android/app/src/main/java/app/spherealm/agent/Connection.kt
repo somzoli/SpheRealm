@@ -148,10 +148,8 @@ class Connection(
             }
             "req" -> from.send(answer(from, message, session).toString())
             "input" -> message.optJSONArray("e")?.let { events ->
-                for (index in 0 until events.length()) {
-                    val event = events.optJSONObject(index) ?: continue
-                    if (event.optString("t") == "ack") screen.shown(session) else screen.control(session, event)
-                }
+                // Only "ack": the device can only be looked at.
+                for (index in 0 until events.length()) if (events.optJSONObject(index)?.optString("t") == "ack") screen.shown(session)
             }
             "check" -> checkIn()
             "tunnel" -> from.send(

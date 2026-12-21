@@ -22,16 +22,16 @@ import java.io.ByteArrayOutputStream
  * Shows the screen to one administrator, after the user has allowed it. Android asks the user every
  * time, and so do we: the permission is never kept. Everything runs on one thread.
  *
- * A message to the browser starts with its kind: 0 is JSON ({waiting}, {control} or {error}), 3 is a whole
+ * A message to the browser starts with its kind: 0 is JSON ({waiting} or {error}), 3 is a whole
  * picture as JPEG. The browser answers every picture with "ack", so a slow line gets fewer of them.
  */
 class ScreenShare(private val context: Context, private val user: User) {
     /** What the user of the device sees of it. */
     interface User {
-        /** Returns false if the user cannot be asked. control: the administrator may also use the device. */
-        fun ask(viewer: Viewer, control: Boolean): Boolean
+        /** Returns false if the user cannot be asked. */
+        fun ask(viewer: Viewer): Boolean
         /** The screen is going to be shown. Android wants to know it before it starts. */
-        fun shown(viewer: Viewer, control: Boolean)
+        fun shown(viewer: Viewer)
         fun ended()
     }
 
@@ -45,7 +45,6 @@ class ScreenShare(private val context: Context, private val user: User) {
     private val displays = context.getSystemService(DisplayManager::class.java)
 
     private var viewer: Viewer? = null
-    private var control = false // what the user allowed: only if it was turned on when asked
     private var projection: MediaProjection? = null
     private var mirror: VirtualDisplay? = null
     private var reader: ImageReader? = null
@@ -62,8 +61,7 @@ class ScreenShare(private val context: Context, private val user: User) {
         when {
             old == null -> {
                 viewer = new
-                control = ControlService.isOn(context)
-                if (user.ask(new, control)) {
+                if (user.ask(new)) {
                     new.tell("waiting", true)
                     handler.postDelayed(noAnswer, ANSWER)
                 } else {
@@ -74,10 +72,7 @@ class ScreenShare(private val context: Context, private val user: User) {
             old.session != new.session -> new.tell("error", "${old.name} is looking at this screen or has asked for it.")
             else -> {
                 viewer = new
-                if (projection == null) new.tell("waiting", true) else {
-                    resize()
-                    new.tell("control", controls())
-                }
+                if (projection == null) new.tell("waiting", true) else resize()
             }
         }
     }
@@ -86,21 +81,13 @@ class ScreenShare(private val context: Context, private val user: User) {
         val viewer = viewer
         if (viewer?.session != session || projection != null) return@run // too late
         handler.removeCallbacks(noAnswer)
-        user.shown(viewer, control)
+        user.shown(viewer)
         val projection = context.getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data) ?: throw IllegalStateException("Android gave no picture.")
         this.projection = projection
         projection.registerCallback(stopped, handler)
         displays.registerDisplayListener(turned, handler)
         resize()
-        viewer.tell("control", controls())
     }
-
-    /** Only from the person the user allowed it to, while the screen is shown. */
-    fun control(session: String, event: JSONObject) = run {
-        if (viewer?.session == session && projection != null && control) ControlService.running?.handle(event)
-    }
-
-    private fun controls() = control && ControlService.running != null
 
     /** By the user. */
     fun stop(session: String, reason: String) = run { if (viewer?.session == session) end(reason) }
@@ -150,7 +137,6 @@ class ScreenShare(private val context: Context, private val user: User) {
         projection = null
         waiting = 0
         size = 0 to 0
-        control = false
         user.ended()
         if (problem != null) old.tell("error", problem)
     }
