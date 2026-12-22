@@ -1,10 +1,11 @@
 """Runs on the desktop of the user: sends what changed on the screen, and moves the mouse and the keys.
 
 A message to the agent starts with its kind:
-  0  JSON: the screens, the size of the picture, or an error
+  0  JSON: the screens, the size of the picture, what it waits for, or an error
   1  a part of the picture: last part of this picture? (1 byte), x, y, width, height (2 bytes each),
      then the pixels as blue, green, red and an unused byte, compressed with zlib
 """
+import array
 import json
 import os
 import socket
@@ -31,11 +32,17 @@ class Problem(Exception):
     """What the administrator has to know."""
 
 
+class Final(Problem):
+    """Not to be tried again by itself: the user of the computer has decided so."""
+
+
 def desktop():
     if sys.platform == 'win32':
         from .windows import Desktop
     elif sys.platform == 'darwin':
         from .macos import Desktop
+    elif os.environ.get('WAYLAND_DISPLAY') or os.environ.get('XDG_SESSION_TYPE') == 'wayland':
+        from .wayland import desktop as Desktop
     else:
         from .x11 import Desktop
     return Desktop()
@@ -45,6 +52,13 @@ def fit(width: int, height: int, widest) -> tuple:
     if not widest or width <= widest:
         return width, height
     return widest, max(1, round(height * widest / width))
+
+
+def thin(width: int, height: int, data: bytes, step: int) -> tuple:
+    """Made smaller by leaving out pixels."""
+    pixels = memoryview(data).cast('I')
+    rows = [pixels[row * width:(row + 1) * width].tolist()[::step] for row in range(0, height, step)]
+    return len(rows[0]), len(rows), array.array('I', [pixel for row in rows for pixel in row]).tobytes()
 
 
 class Encoder:
@@ -124,6 +138,8 @@ class Helper:
         encoder = Encoder()
         told = None
         failures = 0
+        if getattr(screen, 'waiting', ''):
+            self.tell(waiting=screen.waiting)
         warning = screen.prepare()
         while True:
             started = time.monotonic()
@@ -268,7 +284,7 @@ def run(path: str) -> int:
         try:
             helper.show()
         except Exception as error:
-            helper.tell(error=describe(error))
+            helper.tell(error=describe(error), final=isinstance(error, Final))
             connection.shutdown(socket.SHUT_RDWR)
             control.join(5)  # lets go of the keys, and ends the program
     except ConnectionError:

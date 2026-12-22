@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 import struct
@@ -134,16 +135,161 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual([b'\x01ab', b'\x00{"error": "No screen"}'], asyncio.run(scenario()))
         self.assertEqual([b'[{"t": "ack"}]'], sent)
 
+    def test_refusal_of_the_user_is_not_asked_again(self):
+        got, tries = [], []
+
+        async def send(data):
+            got.append(json.loads(data[1:]))
+
+        async def refused(_view):
+            tries.append(1)
+            raise screen.Final('No')
+        with mock.patch.object(screen.Screen, '_once', refused), mock.patch.object(screen, 'LINUX', True), \
+                mock.patch.object(screen.time, 'monotonic', mock.Mock(side_effect=range(0, 1000, 60))):
+            asyncio.run(screen.Screen(send)._run())
+        self.assertEqual(([1], [{'error': 'No', 'terminal': True}]), (tries, got))
+
     def test_desktop_without_a_way_to_show_it_is_told(self):
         wayland = {'id': 'a', 'uid': 1000, 'variables': {'DISPLAY': ':0', 'WAYLAND_DISPLAY': 'wayland-0'}}
         with mock.patch.multiple(screen, LINUX=True, MACOS=False, WINDOWS=False):
-            for found, text in (([wayland], 'Wayland'), ([], 'Nobody')):
-                with mock.patch.object(screen.notice, 'desktops', lambda found=found: found), self.assertRaisesRegex(OpError, text):
+            with mock.patch.object(screen.notice, 'desktops', list):
+                with self.assertRaisesRegex(OpError, 'Nobody'):
                     screen.find_desktop()
+                self.assertIn('Nobody', screen.no_desktop())
+            xorg = {'id': 'b', 'uid': 1001, 'variables': {'DISPLAY': ':1'}}
+            for found, chosen in (([wayland], wayland), ([wayland, xorg], xorg)):
                 with mock.patch.object(screen.notice, 'desktops', lambda found=found: found):
-                    self.assertIn(text, screen.no_desktop())
+                    self.assertEqual(chosen, screen.find_desktop())
+                    self.assertEqual('', screen.no_desktop())
         with mock.patch.multiple(screen, LINUX=False, MACOS=True, WINDOWS=False), mock.patch.object(screen.notice, 'desktops', lambda: []):
             self.assertEqual('', screen.no_desktop(), 'only Linux opens a terminal by itself')
+
+
+@unittest.skipIf(sys.platform == 'win32', 'Wayland is for Linux')
+class WaylandTest(unittest.TestCase):
+    """The portal is a stand-in, but the messages to it go through a real socket."""
+
+    def setUp(self):
+        from spherealm.remote import dbus, wayland
+        self.dbus, self.wayland = dbus, wayland
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = f'{folder.name}/bus'
+        self.calls, self.code, self.granted = [], 0, 3
+        listener = socket.socket(socket.AF_UNIX)
+        self.addCleanup(listener.close)
+        listener.bind(self.path)
+        listener.listen()
+        threading.Thread(target=self.serve, args=(listener,), daemon=True).start()
+        for patch in (mock.patch.dict(os.environ, {'HOME': folder.name, 'DBUS_SESSION_BUS_ADDRESS': f'unix:path={self.path},guid=1'}),
+                      mock.patch.object(wayland, 'GStreamer')):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def serve(self, listener):
+        while True:
+            try:
+                self.client, _ = listener.accept()
+            except OSError:
+                return
+            stream = self.client.makefile('rb')
+            for answer in (b'OK 1\r\n', b'AGREE_UNIX_FD\r\n', b''):
+                stream.readline()
+                self.client.sendall(answer)
+            while head := stream.read(16):
+                size, serial, headers = struct.unpack_from('<III', head, 4)
+                fields = dict(self.dbus.Reader(head + stream.read(headers + -headers % 8), '<', 12).read('a(yv)')[0])
+                self.answer(serial, fields[3], self.dbus.Reader(stream.read(size)).read(fields.get(8, '')))
+
+    def send(self, kind, signature='', *values, **headers):
+        body = self.dbus.pack(signature, values)
+        numbers = {name: number for number, name in self.dbus.HEADERS.items()}
+        fields = [(numbers[name], value) for name, value in headers.items()] + ([(8, ('g', signature))] if signature else [])
+        head = self.dbus.pack('yyyyuua(yv)', [ord('l'), kind, 0, 1, len(body), 1, fields])
+        self.client.sendall(head + bytes(-len(head) % 8) + body)
+
+    def answer(self, serial, method, values):
+        if method not in ('Hello', 'AddMatch', 'Get'):
+            self.calls.append((method, *values))
+        if method.startswith('Notify'):
+            return
+        result = {'Hello': ('s', ':1.5'), 'AddMatch': (), 'Get': ('v', ('u', 2))}.get(method, ('o', f'/request/{method}'))
+        if method in ('CreateSession', 'SelectDevices', 'SelectSources', 'Start'):
+            results = {'CreateSession': {'session_handle': ('s', '/session')}, 'Start': {
+                'devices': ('u', self.granted), 'restore_token': ('s', 'next'), 'streams': ('a(ua{sv})', [
+                    (40, {'size': ('(ii)', (1000, 500)), 'position': ('(ii)', (0, 0))}), (41, {'size': ('(ii)', (800, 600))})])}}
+            code = self.code if method == 'Start' else 0
+            # Before the answer, as it may happen
+            self.send(4, 'ua{sv}', code, {} if code else results.get(method, {}), path=('o', f'/request/{method}'), interface=('s', 'x'), member=('s', 'Response'))
+        self.send(2, *result, reply=('u', serial))
+
+    def wait(self, count):
+        for _ in range(500):
+            if len(self.calls) >= count:
+                break
+            time.sleep(0.01)
+        return self.calls
+
+    def test_values_are_the_same_after_writing_and_reading(self):
+        signature, values = 'yba{sv}a(ii)xsas', [1, True, {'a': ('u', 5), 'b': ('(sd)', ('é', 1.5))}, [(1, -2)], -9, 'ő', []]
+        read = self.dbus.Reader(bytes(self.dbus.pack(signature, values))).read(signature)
+        self.assertEqual([1, True, {'a': 5, 'b': ('é', 1.5)}, [(1, -2)], -9, 'ő', []], read)
+
+    def test_user_is_asked_and_the_token_is_kept_for_the_next_time(self):
+        desktop = self.wayland.Desktop()
+        self.assertEqual('', desktop.prepare())
+        self.assertEqual(['CreateSession', 'SelectDevices', 'SelectSources', 'Start'], [call[0] for call in self.calls])
+        self.assertNotIn('restore_token', self.calls[1][2])
+        self.assertEqual(0o600, self.wayland.token_file().stat().st_mode & 0o777)
+        self.calls.clear()
+        desktop.bus.socket.close()  # the stand-in has one visitor at a time
+        self.wayland.Desktop().prepare()
+        self.assertEqual('next', self.calls[1][2]['restore_token'])
+        self.assertNotIn('restore_token', self.calls[2][2], 'the portal refuses it there')
+
+    def test_refusal_is_final(self):
+        self.code = 1
+        with self.assertRaisesRegex(helper.Final, 'did not allow'):
+            self.wayland.Desktop().prepare()
+        self.assertEqual('', self.wayland.read_token())
+
+    def test_mouse_and_keys_go_to_the_right_display(self):
+        desktop = self.wayland.Desktop()
+        desktop.key('KeyA', 'a', True)  # nobody has allowed it yet
+        desktop.prepare()
+        self.calls.clear()
+        second = desktop.displays()[1]
+        self.assertEqual({'x': 1000, 'y': 0, 'width': 800, 'height': 600}, second)
+        pressed = helper.Pressed(desktop)
+        pressed.handle({'t': 'button', 'b': 2, 'down': True, 'x': 0.5, 'y': 0.5}, tuple(second.values()))
+        pressed.handle({'t': 'wheel', 'dx': 0, 'dy': 2, 'x': 0.5, 'y': 0.5}, tuple(second.values()))
+        pressed.handle({'t': 'type', 'text': 'a'}, None)
+        self.assertEqual([
+            ('NotifyPointerMotionAbsolute', '/session', {}, 41, 400.0, 300.0), ('NotifyPointerButton', '/session', {}, 0x111, 1),
+            ('NotifyPointerAxisDiscrete', '/session', {}, 0, 2), ('NotifyKeyboardKeysym', '/session', {}, 97, 1), ('NotifyKeyboardKeysym', '/session', {}, 97, 0),
+        ], self.wait(5))
+
+    def test_looking_only_is_told_and_respected(self):
+        self.granted = 0
+        desktop = self.wayland.Desktop()
+        self.wayland.save_token('old')
+        self.assertIn('mouse and the keyboard', desktop.prepare())
+        self.assertEqual('', self.wayland.read_token(), 'or the user could never allow more')
+        self.calls.clear()
+        desktop.button(0, True, 1, 1)
+        desktop.type('a')
+        time.sleep(0.05)
+        self.assertEqual([], self.calls)
+
+    def test_end_by_the_user_is_final(self):
+        desktop = self.wayland.Desktop()
+        desktop.prepare()
+        self.send(4, 'a{sv}', {}, path=('o', '/session'), interface=('s', 'x'), member=('s', 'Closed'))
+        with self.assertRaisesRegex(helper.Final, 'ended the sharing'):
+            for _ in range(500):
+                with mock.patch.object(desktop, '_open'), mock.patch.object(desktop, 'shown', (0, mock.Mock(problem=lambda: '', read=lambda: None))):
+                    desktop.capture(desktop.displays()[0], None)
+                time.sleep(0.01)
 
 
 @unittest.skipIf(sys.platform == 'win32', 'terminals are for Unix')

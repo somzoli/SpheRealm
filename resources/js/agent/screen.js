@@ -172,6 +172,12 @@ export function screen({ call, input, run, say, computer, unix }) {
             problem.hidden = false;
             return;
         }
+        if (message.waiting) { // for the user of the computer
+            problem.hidden = true;
+            warning.textContent = message.waiting;
+            warning.hidden = false;
+            return;
+        }
         if (message.system !== about.system) {
             keys.replaceChildren(h('option', { value: '' }, 'Send keys'), ...Object.keys(combinations[message.system] ?? {}).map((name) => h('option', { value: name }, name)));
         }

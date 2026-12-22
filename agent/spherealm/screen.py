@@ -30,6 +30,10 @@ async def read_message(reader) -> bytes:
     return await reader.readexactly(length)
 
 
+class Final(Exception):
+    """The user of the computer does not want it, so it is not tried again by itself."""
+
+
 class Screen:
     """The screen one administrator looks at. send(bytes) passes a message to the browser."""
 
@@ -64,9 +68,12 @@ class Screen:
         last = None
         while True:
             started = time.monotonic()
+            final = False
             problem = 'The screen is not available any more.'
             try:
                 problem = await self._once() or problem
+            except Final as error:
+                problem, final = str(error), True
             except (OpError, OSError, ValueError, asyncio.TimeoutError) as error:
                 problem = str(error) or 'The program that shows the screen did not start.'
             except Exception as error:
@@ -74,7 +81,7 @@ class Screen:
                 problem = f'{type(error).__name__}: {error}'
             # Somebody may have logged in or out: the other session needs another helper.
             lasted = time.monotonic() - started
-            if lasted < 5 or (problem == last and lasted < 30):
+            if final or lasted < 5 or (problem == last and lasted < 30):
                 log.warning('%s', problem)
                 # The page opens a terminal instead, where there is one.
                 await self.send(b'\0' + json.dumps({'error': problem, **({'terminal': True} if LINUX else {})}).encode())
@@ -106,14 +113,17 @@ class Screen:
             await asyncio.to_thread(helper.start)
             reader, self.writer = await asyncio.wait_for(connected, START)
             helper.forget_token()
-            problem = ''
+            problem, final = '', False
             while True:
                 try:
                     data = await read_message(reader)
                 except (asyncio.IncompleteReadError, ConnectionError):
+                    if final:
+                        raise Final(problem) from None
                     return problem
                 if data[:1] == b'\0':
-                    problem = json.loads(data[1:]).get('error', '')
+                    message = json.loads(data[1:])
+                    problem, final = message.get('error', ''), message.get('final', False)
                     if problem:
                         continue  # told by _run(), when the helper has ended
                 await self.send(data)
@@ -146,11 +156,8 @@ def find_desktop() -> dict:
         raise OpError('Nobody is logged in on the screen of this Mac, and its login screen cannot be shown. Use the terminal or Desktop (VNC).' if MACOS
                       else 'Nobody is logged in to a graphical desktop of this computer.')
     if LINUX:
-        usable = [desktop for desktop in found if not is_wayland(desktop['variables'])]
-        if not usable:
-            raise OpError('This desktop uses Wayland, which does not let other programs see or control the screen. '
-                          'Choose an Xorg session at the login to see it.')
-        return usable[0]
+        # Xorg first: with Wayland the user may have to allow it.
+        return min(found, key=lambda desktop: is_wayland(desktop['variables']))
     return found[0]
 
 

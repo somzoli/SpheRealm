@@ -82,7 +82,7 @@ class Desktop:
         return found
 
     def capture(self, display: dict, widest):
-        from .helper import Problem
+        from .helper import Problem, thin
         width, height = display['width'], display['height']
         image = self.x.XGetImage(self.display, self.root, display['x'], display['y'], width, height, 0xFFFFFFFF, 2)  # ZPixmap
         if not image:
@@ -100,15 +100,8 @@ class Desktop:
         # Not made smaller, except by leaving out pixels of very large displays
         step = -(-width // (widest * 2)) if widest else 1
         if step > 1:
-            return self._thin(width, height, data, step)
+            return thin(width, height, data, step)
         return width, height, data
-
-    @staticmethod
-    def _thin(width: int, height: int, data: bytes, step: int) -> tuple:
-        pixels = memoryview(data).cast('I')
-        rows = [pixels[row * width:(row + 1) * width].tolist()[::step] for row in range(0, height, step)]
-        import array
-        return len(rows[0]), len(rows), array.array('I', [pixel for row in rows for pixel in row]).tobytes()
 
     def move(self, x: int, y: int, buttons) -> None:
         self.test.XTestFakeMotionEvent(self.display, -1, x, y, 0)
