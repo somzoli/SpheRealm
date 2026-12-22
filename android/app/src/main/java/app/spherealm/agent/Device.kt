@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.hardware.camera2.CameraManager
@@ -30,6 +31,9 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /** What the panel gets to know about the device. The app says so on its screen (what_it_does): change both. */
 class Device(private val context: Context) {
@@ -144,18 +148,37 @@ class Device(private val context: Context) {
             .put("background", context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
     }
 
-    /** The installed apps. Android itself brings hundreds, they are marked. */
+    private class Label(val updated: Long, val language: String, val text: String)
+
+    /** Android opens the file of an app to read its name, which is slow, so the names are kept until the app changes. */
+    private val labels = ConcurrentHashMap<String, Label>()
+
+    /** The installed apps. Android itself brings hundreds, they are marked. Takes long at first: not for the thread of the connection. */
     fun apps(): JSONArray {
-        val manager = context.packageManager
-        return JSONArray(manager.getInstalledPackages(0).mapNotNull { item ->
-            val app = item.applicationInfo ?: return@mapNotNull null
-            JSONObject()
-                .put("name", app.loadLabel(manager).toString()).put("package", item.packageName).put("version", item.versionName)
-                .put("system", app.flags and ApplicationInfo.FLAG_SYSTEM != 0).put("enabled", app.enabled)
-                .put("installed", item.firstInstallTime).put("updated", item.lastUpdateTime)
-                .put("size", File(app.sourceDir).length()).put("target", app.targetSdkVersion)
-                .put("source", source(item.packageName))
-        })
+        val packages = context.packageManager.getInstalledPackages(0)
+        labels.keys.retainAll(packages.map { it.packageName }.toSet())
+        val threads = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(2, 8))
+        try {
+            return JSONArray(threads.invokeAll(packages.map { Callable { app(it) } }).mapNotNull { it.get() })
+        } finally {
+            threads.shutdown()
+        }
+    }
+
+    private fun app(item: PackageInfo): JSONObject? {
+        val app = item.applicationInfo ?: return null
+        return JSONObject()
+            .put("name", label(item, app)).put("package", item.packageName).put("version", item.versionName)
+            .put("system", app.flags and ApplicationInfo.FLAG_SYSTEM != 0).put("enabled", app.enabled)
+            .put("installed", item.firstInstallTime).put("updated", item.lastUpdateTime)
+            .put("size", File(app.sourceDir).length()).put("target", app.targetSdkVersion)
+            .put("source", source(item.packageName))
+    }
+
+    private fun label(item: PackageInfo, app: ApplicationInfo): String {
+        val language = context.resources.configuration.locales.toLanguageTags()
+        labels[item.packageName]?.takeIf { it.updated == item.lastUpdateTime && it.language == language }?.let { return it.text }
+        return app.loadLabel(context.packageManager).toString().also { labels[item.packageName] = Label(item.lastUpdateTime, language, it) }
     }
 
     private fun source(name: String): String? = try {

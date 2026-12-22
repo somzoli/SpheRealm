@@ -18,7 +18,8 @@ import kotlin.random.Random
 
 /**
  * Keeps a connection to the gateway of the panel and answers what comes through it. The messages
- * are described in gateway/agents.js. Everything runs on one thread, so nothing needs a lock.
+ * are described in gateway/agents.js. Everything runs on one thread, so nothing needs a lock; only
+ * what takes long is read on another one, and its answer comes back to the first.
  */
 class Connection(
     private val identity: Identity,
@@ -34,6 +35,7 @@ class Connection(
     enum class State { CONNECTING, CONNECTED, OFFLINE, REMOVED }
 
     private val thread = Executors.newSingleThreadScheduledExecutor()
+    private val slow = Executors.newSingleThreadExecutor()
     private val sessions = LinkedHashMap<String, Session>()
     private var socket: WebSocket? = null
     private var retry: ScheduledFuture<*>? = null
@@ -54,6 +56,7 @@ class Connection(
             endSessions()
         }
         thread.shutdown()
+        slow.shutdownNow()
     }
 
     /** There is a network again: do not wait for the next try. */
@@ -146,7 +149,14 @@ class Connection(
                 screen.left(session)
                 onSessions(people())
             }
-            "req" -> from.send(answer(from, message, session).toString())
+            "req" -> if (message.optString("op") == "app.list" && session in sessions) {
+                slow.execute {
+                    val answer = answer(message, session) { it.put("data", device.apps()) }.toString()
+                    onThread { if (from === socket && session in sessions) from.send(answer) }
+                }
+            } else {
+                from.send(answer(message, session) { perform(from, message, session, it) }.toString())
+            }
             "input" -> message.optJSONArray("e")?.let { events ->
                 // Only "ack": the device can only be looked at.
                 for (index in 0 until events.length()) if (events.optJSONObject(index)?.optString("t") == "ack") screen.shown(session)
@@ -165,21 +175,24 @@ class Connection(
         screen.start(ScreenShare.Viewer(id, session.user, quality) { to.send((number + it).toByteString()) })
     }
 
-    private fun answer(from: WebSocket, message: JSONObject, session: String): JSONObject {
+    private fun answer(message: JSONObject, session: String, work: (JSONObject) -> Unit): JSONObject {
         val answer = JSONObject().put("t", "res").put("s", session).put("id", message.opt("id"))
         return try {
-            when {
-                session !in sessions -> throw IOException("The session is over.")
-                // Only asks. What the user answered comes with the pictures.
-                message.optString("op") == "screen.start" -> showScreen(from, session, sessions.getValue(session), message.optJSONObject("args")?.optString("quality").orEmpty())
-                message.optString("op") == "screen.stop" -> screen.left(session)
-                message.optString("op") == "system.info" -> answer.put("data", device.info())
-                message.optString("op") == "app.list" -> answer.put("data", device.apps())
-                else -> throw IOException("The agent of a phone cannot do this.")
-            }
+            work(answer)
             answer.put("ok", true)
         } catch (error: Exception) {
             answer.put("ok", false).put("error", error.message ?: "It did not work.")
+        }
+    }
+
+    private fun perform(from: WebSocket, message: JSONObject, session: String, answer: JSONObject) {
+        val viewer = sessions[session] ?: throw IOException("The session is over.")
+        when (message.optString("op")) {
+            // Only asks. What the user answered comes with the pictures.
+            "screen.start" -> showScreen(from, session, viewer, message.optJSONObject("args")?.optString("quality").orEmpty())
+            "screen.stop" -> screen.left(session)
+            "system.info" -> answer.put("data", device.info())
+            else -> throw IOException("The agent of a phone cannot do this.")
         }
     }
 
