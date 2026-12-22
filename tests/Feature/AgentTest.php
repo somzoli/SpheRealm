@@ -365,6 +365,17 @@ class AgentTest extends TestCase
         Livewire::test(ManageAgent::class, ['record' => $phone->id])->assertOk()->assertSee('data-mobile="1"', false)->assertActionHidden('connect');
     }
 
+    public function test_only_unix_has_a_terminal_to_choose(): void
+    {
+        $agent = $this->agent();
+        $this->gateway($agent);
+        $this->signIn('ViewAny:Client', 'View:Client', 'Manage:Agent');
+        foreach (['windows-x86_64' => 0, 'linux-x86_64' => 1, 'macos-aarch64' => 1, 'android' => 0] as $target => $unix) {
+            $agent->update(['target' => $target]);
+            Livewire::test(ManageAgent::class, ['record' => $agent->client_id])->assertOk()->assertSee("data-unix=\"$unix\"", false);
+        }
+    }
+
     public function test_agent_page_needs_its_permission(): void
     {
         $agent = $this->agent();

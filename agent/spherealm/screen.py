@@ -143,7 +143,7 @@ def find_desktop() -> dict:
         return {'id': active[0] if active and console not in active else console}
     found = notice.desktops()
     if not found:
-        raise OpError('Nobody is logged in on the screen of this Mac, and its login screen cannot be shown. Use Desktop (VNC).' if MACOS
+        raise OpError('Nobody is logged in on the screen of this Mac, and its login screen cannot be shown. Use the terminal or Desktop (VNC).' if MACOS
                       else 'Nobody is logged in to a graphical desktop of this computer.')
     if LINUX:
         usable = [desktop for desktop in found if not is_wayland(desktop['variables'])]

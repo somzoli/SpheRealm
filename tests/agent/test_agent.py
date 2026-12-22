@@ -143,7 +143,7 @@ class ScreenTest(unittest.TestCase):
                 with mock.patch.object(screen.notice, 'desktops', lambda found=found: found):
                     self.assertIn(text, screen.no_desktop())
         with mock.patch.multiple(screen, LINUX=False, MACOS=True, WINDOWS=False), mock.patch.object(screen.notice, 'desktops', lambda: []):
-            self.assertEqual('', screen.no_desktop(), 'only Linux has a terminal instead')
+            self.assertEqual('', screen.no_desktop(), 'only Linux opens a terminal by itself')
 
 
 @unittest.skipIf(sys.platform == 'win32', 'terminals are for Unix')
@@ -199,7 +199,7 @@ class NoticeTest(unittest.TestCase):
         self.assertEqual('\r\n\a\r\n*** Távoli [2J (Ann) ***\r\n\r\n', os.read(master, 1000).decode())
 
 
-@unittest.skipUnless(sys.platform.startswith('linux'), 'Only Linux gets a terminal')
+@unittest.skipIf(sys.platform == 'win32', 'terminals are for Unix')
 class TerminalTest(unittest.TestCase):
     def open(self, program, scenario):
         """Run a scenario(terminal, wait_for) with a stand-in for login."""

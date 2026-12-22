@@ -1,11 +1,17 @@
-// Remote control: shows the screen of the computer and sends the mouse and the keyboard. A Linux
-// computer without a desktop that can be shown gets a terminal instead.
+// Remote control: shows the screen of the computer and sends the mouse and the keyboard. On Linux and
+// macOS a new terminal can be chosen instead, and Linux without a desktop that can be shown opens it by itself.
 import { keyEvents, readPart, toRgba, Wheel } from './input.js';
-import { button, h } from './ui.js';
+import { button, h, icon } from './ui.js';
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const QUALITIES = { fast: 'Fast', balanced: 'Balanced', sharp: 'Sharp' };
 const REMEMBER = 'spherealm-agent-quality';
+const MODES = { screen: ['Screen', 'screen'], terminal: ['Terminal', 'software'] }; // label, icon
+const REMEMBER_MODE = 'spherealm-agent-remote';
+const HINTS = {
+    screen: 'Click the picture to use the keyboard there, and outside of it to get the keyboard back.',
+    terminal: 'This is a new terminal of the computer: log in with an account of the computer. Click outside of it to get the keyboard back.',
+};
 
 const inflate = async (data) => new Uint8ClampedArray(
     await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
@@ -15,11 +21,13 @@ const visible = async (element, over) => {
     while (!element.clientWidth && !over()) await new Promise((resolve) => setTimeout(resolve, 50));
 };
 
-export function screen({ call, input, run, say, computer }) {
+export function screen({ call, input, run, say, computer, unix }) {
     let about = {};
     let stopped = false;
     let queue = Promise.resolve();
     let shell = null; // the terminal, while there is one instead of the picture
+    let mode = unix && localStorage.getItem(REMEMBER_MODE) === 'terminal' ? 'terminal' : 'screen';
+    let busy = 0;
     let moved = null; // newest place of the mouse that was not sent yet
     const wheel = new Wheel();
 
@@ -35,8 +43,32 @@ export function screen({ call, input, run, say, computer }) {
     } }, Object.entries(QUALITIES).map(([value, label]) => h('option', { value }, label)));
     quality.value = QUALITIES[localStorage.getItem(REMEMBER)] ? localStorage.getItem(REMEMBER) : 'balanced';
 
-    const desktop = button('Try the desktop', () => start(), '', 'screen');
-    desktop.hidden = true;
+    const modes = h('div', { className: 'sa-tabs', role: 'group', 'aria-label': 'What to control', hidden: !unix }, Object.entries(MODES).map(([name, [label, picture]]) => h('button', {
+        type: 'button', value: name, onclick: () => choose(name),
+    }, icon(picture), label)));
+    const showMode = () => {
+        for (const choice of modes.children) {
+            choice.setAttribute('aria-pressed', choice.value === mode);
+            choice.disabled = busy > 0; // one change at a time, so the computer ends up with what is shown here
+        }
+    };
+    const change = (work) => run(async () => {
+        busy++;
+        showMode();
+        try {
+            await work();
+        } finally {
+            busy--;
+            showMode();
+        }
+    });
+    const choose = (name) => {
+        if (name === mode) return;
+        localStorage.setItem(REMEMBER_MODE, name);
+        warning.hidden = true;
+        if (name === 'terminal') openTerminal();
+        else start();
+    };
 
     const press = (...codes) => {
         input([...codes.map((code) => ({ t: 'key', code, key: '', down: true })), ...codes.toReversed().map((code) => ({ t: 'key', code, key: '', down: false }))]);
@@ -74,25 +106,33 @@ export function screen({ call, input, run, say, computer }) {
         (shell ?? canvas).focus();
     };
 
-    const bar = h('div', { className: 'sa-bar' }, displays, quality, keys, button('Type the clipboard', paste, '', 'clipboard'), button('Full screen', () => run(fullscreen), '', 'fullscreen'),
-        button('Start again', () => (shell ? openTerminal() : start()), '', 'refresh'), desktop);
+    const bar = h('div', { className: 'sa-bar' }, modes, displays, quality, keys, button('Type the clipboard', paste, '', 'clipboard'), button('Full screen', () => run(fullscreen), '', 'fullscreen'),
+        button('Start again', () => (mode === 'terminal' ? openTerminal() : start()), '', 'refresh'));
     const frame = h('div', { className: 'sa-frame' }, canvas);
-    const note = h('p', { className: 'sa-note' }, 'Click the picture to use the keyboard there, and outside of it to get the keyboard back.');
+    const note = h('p', { className: 'sa-note' }, HINTS.screen);
 
-    const start = () => run(async () => {
+    const start = () => change(async () => {
+        mode = 'screen';
         problem.hidden = true;
-        const answer = await call('screen.start', { display: Number(displays.value || 0), quality: quality.value });
+        let answer;
+        try {
+            answer = await call('screen.start', { display: Number(displays.value || 0), quality: quality.value });
+        } catch (error) {
+            closeTerminal(); // the computer has ended it
+            throw error;
+        }
         if (stopped) return;
         // An older agent answers nothing. Not awaited: this page is only shown when start() is done.
         if (answer?.terminal) openTerminal(answer.terminal);
         else closeTerminal();
     });
 
-    /** @param reason why there is no picture. Without one it is only started again. */
-    const openTerminal = (reason = null) => run(async () => {
+    /** @param reason why there is no picture. Without one it was chosen, or is only started again. */
+    const openTerminal = (reason = null) => change(async () => {
+        mode = 'terminal';
         problem.hidden = true;
         if (reason) {
-            warning.textContent = `${reason} This is a new terminal of the computer: log in with an account of the computer.`;
+            warning.textContent = `${reason} A terminal was opened instead.`;
             warning.hidden = false;
         }
         if (!shell) {
@@ -103,10 +143,9 @@ export function screen({ call, input, run, say, computer }) {
                 problem.hidden = false;
             } });
             for (const element of [displays, quality, keys]) element.hidden = true;
-            desktop.hidden = false;
             if (document.fullscreenElement) await document.exitFullscreen();
             frame.replaceChildren(shell.element);
-            note.textContent = 'Click outside of the terminal to get the keyboard back.';
+            note.textContent = HINTS.terminal;
         }
         await visible(shell.element, () => stopped || !shell);
         if (!stopped && shell) await call('terminal.start', shell.show());
@@ -118,11 +157,12 @@ export function screen({ call, input, run, say, computer }) {
         shell = null;
         frame.replaceChildren(canvas);
         quality.hidden = keys.hidden = false;
-        desktop.hidden = warning.hidden = true;
-        note.textContent = 'Click the picture to use the keyboard there, and outside of it to get the keyboard back.';
+        warning.hidden = true;
+        note.textContent = HINTS.screen;
     }
 
     function tell(message) {
+        if (mode === 'terminal') return; // a last word of the screen that was left
         if (message.error && message.terminal) {
             openTerminal(message.error);
             return;
@@ -200,12 +240,14 @@ export function screen({ call, input, run, say, computer }) {
 
     return {
         element: h('div', {}, bar, problem, warning, frame, note),
-        load: start,
+        // The terminal is not awaited: it needs its size, and this page is only shown when load() is done.
+        load: () => (mode === 'terminal' ? void openTerminal() : start()),
         stop() {
             if (stopped) return;
             stopped = true;
             if (document.fullscreenElement) document.exitFullscreen();
-            call(shell ? 'terminal.stop' : 'screen.stop').catch(() => {}); // the connection may be gone already
+            // Both, because it may be left in the middle of a change. The connection may be gone already.
+            for (const operation of unix ? ['screen.stop', 'terminal.stop'] : ['screen.stop']) call(operation).catch(() => {});
             shell?.stop();
         },
         picture(buffer) {

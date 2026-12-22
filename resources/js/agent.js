@@ -89,6 +89,7 @@ class SpheRealmAgent extends HTMLElement {
 
         const view = this.view = views[name]({
             computer: this.dataset.computer,
+            unix: this.dataset.unix === '1',
             call: (op, args) => this.connection.call(op, args),
             input: (events) => this.connection.input(events),
             run: (work) => this.#run(work),

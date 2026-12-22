@@ -1,4 +1,5 @@
-"""A terminal in the browser, for a Linux computer without a desktop that could be shown.
+"""A terminal in the browser, for Linux and macOS: chosen instead of the screen, or because a Linux
+computer has no desktop that could be shown.
 
 It is a new terminal of the computer with its usual login, so whoever uses it has to have an
 account there, and it is listed and logged like any other login.
@@ -10,7 +11,7 @@ import signal
 import struct
 
 from . import notice
-from .paths import LINUX
+from .paths import MACOS, WINDOWS
 from .shell import OpError, environment
 
 log = logging.getLogger('terminal')
@@ -29,8 +30,8 @@ class Terminal:
         self.task = None
 
     def start(self, cols: int = 80, rows: int = 24) -> None:
-        if not LINUX:
-            raise OpError('Only Linux has this.')
+        if WINDOWS:
+            raise OpError('Windows does not have this.')
         self.master, slave = os.openpty()
         self.line = os.ttyname(slave)
         self.resize(cols, rows)
@@ -67,7 +68,7 @@ class Terminal:
             self.keyboard, _ = await loop.connect_write_pipe(asyncio.Protocol, os.fdopen(os.dup(self.master), 'wb', 0))
             process = await asyncio.create_subprocess_exec(
                 *notice.command('terminal'), stdin=slave, stdout=slave, stderr=slave, start_new_session=True, cwd='/',
-                env={'PATH': environment()['PATH'], 'TERM': 'xterm-256color'})
+                env={'PATH': environment()['PATH'], 'TERM': 'xterm-256color', **({'LANG': 'en_US.UTF-8'} if MACOS else {})})
             pump = asyncio.ensure_future(self._pump(reader))
             await process.wait()
             os.close(slave)
@@ -120,7 +121,8 @@ def login() -> int:
     for name in ('SIGPIPE', 'SIGXFSZ'):  # Python ignores them, and every program of the terminal would too
         signal.signal(getattr(signal, name), signal.SIG_DFL)
     try:
-        os.execvp('login', ['login'])
+        # Nothing else sets the language on macOS, and without it accented letters are damaged.
+        os.execvp('login', ['login', '-p'] if MACOS else ['login'])
     except OSError as error:
         print(f'The login program of this computer cannot be started: {error}')
         return 1

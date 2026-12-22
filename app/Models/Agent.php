@@ -29,6 +29,12 @@ class Agent extends Model
         return $this->target === AgentPackages::ANDROID;
     }
 
+    /** Linux or macOS: a terminal can be opened on it, not only its screen. */
+    public function isUnix(): bool
+    {
+        return str_starts_with($this->target, 'linux') || str_starts_with($this->target, 'macos');
+    }
+
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);

@@ -1,4 +1,4 @@
-// A terminal of the computer, for Linux without a desktop that can be shown. Only loaded when it is needed.
+// A terminal of the computer, for Linux and macOS. Only loaded when it is needed.
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
