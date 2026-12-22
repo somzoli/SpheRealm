@@ -154,8 +154,8 @@ class ActiveDirectoryTest extends TestCase
         $guid = $group->getConvertedGuid();
         $groupDn = $this->ad->find($guid)->getDn();
 
-        $this->assertSame([$userDn], array_keys($this->ad->memberOptions($guid)));
-        $this->assertSame([$groupDn], array_keys($this->ad->groupOptions($user)));
+        $this->assertSame([$userDn], array_column($this->ad->members($guid), 'dn'));
+        $this->assertSame([$groupDn], array_column($this->ad->groups($user), 'dn'));
         $form = $this->ad->groupFormData($guid);
         $this->assertSame('universal', $form['scope']);
         $this->assertFalse($form['security']);
@@ -164,11 +164,12 @@ class ActiveDirectoryTest extends TestCase
         $this->assertTrue($this->ad->groupFormData($guid)['security']);
 
         $this->ad->removeFromGroups($user, [$groupDn]);
-        $this->assertSame([], $this->ad->memberOptions($guid));
+        $this->assertSame([], $this->ad->members($guid));
         $this->ad->addToGroups($user, [$groupDn]);
         $this->ad->removeMembers($guid, [$userDn]);
-        $this->assertSame([], $this->ad->groupOptions($user));
-        $this->assertArrayHasKey($userDn, $this->ad->options('Kovács', ['user']));
+        $this->assertSame([], $this->ad->groups($user));
+        $this->assertContains($userDn, array_column($this->ad->search('Kovács', types: ['user']), 'dn'));
+        $this->assertSame([], array_filter($this->ad->search('Kovács', types: ['group']), fn ($item) => $item['type'] !== 'group'));
     }
 
     public function test_organizational_units_computers_and_tree(): void

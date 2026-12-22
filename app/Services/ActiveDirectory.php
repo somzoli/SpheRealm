@@ -67,6 +67,14 @@ class ActiveDirectory
         'lockouttime', 'msds-user-account-control-computed', 'iscriticalsystemobject', 'grouptype',
     ];
 
+    private const SEARCH_FILTERS = [
+        'user' => '(&(objectClass=user)(!(objectClass=computer)))',
+        'group' => '(objectClass=group)',
+        'computer' => '(objectClass=computer)',
+        'contact' => '(objectClass=contact)',
+        'ou' => '(objectClass=organizationalUnit)',
+    ];
+
     // ---------------------------------------------------------------- Lookup
 
     public static function baseDn(): string
@@ -168,12 +176,16 @@ class ActiveDirectory
         ));
     }
 
-    /** Search the whole domain. */
-    public function search(string $term, int $limit = 200): array
+    /**
+     * Search the whole domain.
+     *
+     * @param  array<string>  $types  any of the keys of SEARCH_FILTERS
+     */
+    public function search(string $term, int $limit = 200, array $types = ['user', 'group', 'computer', 'contact', 'ou']): array
     {
         return $this->sorted(
             Entry::query()
-                ->rawFilter('(|(objectClass=user)(objectClass=group)(objectClass=computer)(objectClass=contact)(objectClass=organizationalUnit))')
+                ->rawFilter('(|'.implode('', Arr::only(self::SEARCH_FILTERS, $types)).')')
                 ->rawFilter($this->termFilter($term))
                 ->rawFilter('(!(showInAdvancedViewOnly=TRUE))')
                 ->select(self::LIST_ATTRIBUTES)
@@ -182,64 +194,21 @@ class ActiveDirectory
         );
     }
 
-    /**
-     * DN => label options for select fields.
-     *
-     * @param  array<string>  $types  any of user, group, computer
-     */
-    public function options(string $term, array $types): array
-    {
-        $filters = Arr::only([
-            'user' => '(&(objectClass=user)(!(objectClass=computer)))',
-            'group' => '(objectClass=group)',
-            'computer' => '(objectClass=computer)',
-        ], $types);
-
-        return Entry::query()
-            ->rawFilter('(|'.implode('', $filters).')')
-            ->rawFilter($this->termFilter($term))
-            ->select(['name', 'samaccountname'])
-            ->limit(50)
-            ->get()
-            ->mapWithKeys(fn (Entry $entry) => [$entry->getDn() => self::label($entry)])
-            ->sort()
-            ->all();
-    }
-
-    /** DN => DN options of every container new objects can be placed in. */
-    public function containerOptions(): array
-    {
-        $options = [];
-        $walk = function (array $node) use (&$walk, &$options) {
-            $options[$node['dn']] = $node['dn'];
-            array_walk($node['children'], $walk);
-        };
-        $walk($this->tree());
-
-        return $options;
-    }
-
-    /** DN => label of the direct members of a group. */
-    public function memberOptions(string $guid): array
+    /** The direct members of a group. */
+    public function members(string $guid): array
     {
         return $this->linked('memberOf', $this->group($guid)->getDn());
     }
 
-    /** DN => label of the groups an object is a direct member of (without its primary group). */
-    public function groupOptions(string $guid): array
+    /** The groups an object is a direct member of (without its primary group). */
+    public function groups(string $guid): array
     {
         return $this->linked('member', $this->find($guid)->getDn());
     }
 
     private function linked(string $attribute, string $dn): array
     {
-        return Entry::query()
-            ->whereEquals($attribute, $dn)
-            ->select(['name', 'samaccountname'])
-            ->paginate()
-            ->mapWithKeys(fn (Entry $entry) => [$entry->getDn() => self::label($entry)])
-            ->sort()
-            ->all();
+        return $this->sorted(Entry::query()->whereEquals($attribute, $dn)->select(self::LIST_ATTRIBUTES)->paginate());
     }
 
     /** Series of the dashboard charts, see AdStatistics. */
@@ -673,14 +642,6 @@ class ActiveDirectory
         preg_match_all('/dc=([^,]+)/i', self::baseDn(), $matches);
 
         return implode('.', $matches[1]);
-    }
-
-    public static function label(Model $entry): string
-    {
-        $name = (string) $entry->getFirstAttribute('name');
-        $account = $entry->getFirstAttribute('samaccountname');
-
-        return $account && $account !== $name ? "$name ($account)" : $name;
     }
 
     public static function formatFileTime(mixed $value): string

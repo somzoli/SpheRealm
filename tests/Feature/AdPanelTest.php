@@ -85,7 +85,7 @@ class AdPanelTest extends TestCase
         $group = ['guid' => $this->item("G$login")['guid']];
         $computer = ['guid' => $this->item(strtoupper("C$login"))['guid']];
         $this->assertTrue($this->ad->userFormData($user['guid'])['must_change_password']);
-        $this->assertSame([$groupDn], array_keys($this->ad->groupOptions($user['guid'])));
+        $this->assertSame([$groupDn], array_column($this->ad->groups($user['guid']), 'dn'));
 
         $page->callAction('editUser', ['title' => 'Főnök'], $user)->assertHasNoActionErrors();
         $this->assertSame('Főnök', $this->ad->userFormData($user['guid'])['title']);
@@ -102,10 +102,10 @@ class AdPanelTest extends TestCase
         $this->assertFalse((bool) $this->item('Kiss Ödön')['disabled']);
 
         $page->callAction('groups', ['remove' => [$groupDn]], $user)->assertHasNoActionErrors();
-        $this->assertSame([], $this->ad->groupOptions($user['guid']));
+        $this->assertSame([], $this->ad->groups($user['guid']));
         $userDn = $this->ad->find($user['guid'])->getDn();
         $page->callAction('members', ['add' => [$userDn]], $group)->assertHasNoActionErrors();
-        $this->assertSame([$userDn], array_keys($this->ad->memberOptions($group['guid'])));
+        $this->assertSame([$userDn], array_column($this->ad->members($group['guid']), 'dn'));
 
         $page->callAction('rename', ['name' => 'Nagy Ödön'], $user)->assertHasNoActionErrors()->assertSee('Nagy Ödön');
         $page->mountAction('details', $user)->assertSee($login)->call('unmountAction');

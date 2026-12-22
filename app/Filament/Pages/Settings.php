@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Support\AdActions;
+use App\Filament\Support\DirectoryTree;
 use App\Mail\ReportMail;
 use App\Models\Agent;
 use App\Models\Client;
@@ -182,14 +183,30 @@ class Settings extends Page
             ]),
             $this->section('Import', 'Groups the import buttons work with.')->schema([
                 TextInput::make('ldap_admin_users')->label('Admin users group DN')->maxLength(1024)->columnSpanFull()
+                    ->suffixAction($this->pickGroupAction('ldap_admin_users'))
                     ->helperText('Members of this group are imported as users of the panel.'),
                 TextInput::make('ldap_servers')->label('Computers group DN')->maxLength(1024)->columnSpanFull()
+                    ->suffixAction($this->pickGroupAction('ldap_servers'))
                     ->helperText('Empty: every computer of the domain is imported.'),
             ]),
             $this->section('Cache', 'Listings are kept to make the panel faster.')->schema([
                 $this->seconds('ldap_cache_ttl', 'Keep listings for', 0, 86400)->helperText('0 turns the cache off.'),
             ]),
         ];
+    }
+
+    /** Fills a field with the DN of a group picked in the directory. */
+    private function pickGroupAction(string $field): Action
+    {
+        return Action::make("pick_$field")
+            ->label('Pick from the directory')
+            ->icon('heroicon-m-folder-open')
+            ->visible(fn () => AdActions::canManage())
+            ->modalWidth('2xl')
+            ->modalDescription('Uses the saved connection.')
+            ->modalSubmitActionLabel('Select')
+            ->schema([DirectoryTree::make('group')->objects(['group'])->required()])
+            ->action(fn (array $data, $set) => $set($field, $data['group']));
     }
 
     private function mailSections(): array

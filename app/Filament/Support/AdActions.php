@@ -22,7 +22,6 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rules\In;
-use LdapRecord\Models\ActiveDirectory\Entry;
 use Throwable;
 
 /**
@@ -119,8 +118,8 @@ class AdActions
                     TextInput::make('email')->email()->maxLength(255),
                     TextInput::make('description')->maxLength(255),
                     ...self::passwordFields(),
-                    self::containerSelect(),
-                    self::objectSelect('groups', ['group']),
+                    self::containerTree(),
+                    self::objectTree('groups', ['group']),
                 ])->columns(2),
                 Section::make([
                     Checkbox::make('must_change_password')->label('User must change password at next logon'),
@@ -142,8 +141,8 @@ class AdActions
                     TextInput::make('email')->email()->maxLength(255),
                     TextInput::make('description')->maxLength(255)->columnSpanFull(),
                     ...self::groupTypeFields(),
-                    self::containerSelect(),
-                    self::objectSelect('members', ['user', 'group', 'computer']),
+                    self::containerTree(),
+                    self::objectTree('members', ['user', 'group', 'computer']),
                 ])->columns(2),
             ])
             ->action($this->run('Group created', fn (array $data) => self::ad()->createGroup($data)));
@@ -157,7 +156,7 @@ class AdActions
             ->schema([
                 TextInput::make('name')->required()->maxLength(64),
                 TextInput::make('description')->maxLength(255),
-                self::containerSelect(),
+                self::containerTree(),
             ])
             ->action($this->run('Organizational unit created', fn (array $data) => self::ad()->createOu($data)));
     }
@@ -170,7 +169,7 @@ class AdActions
             ->schema([
                 TextInput::make('name')->required()->maxLength(15)->regex('/^[A-Za-z0-9-]+$/'),
                 TextInput::make('description')->maxLength(255),
-                self::containerSelect(),
+                self::containerTree(),
             ])
             ->action($this->run('Computer created', fn (array $data) => self::ad()->createComputer($data)));
     }
@@ -329,7 +328,7 @@ class AdActions
             ->modalWidth('2xl')
             ->schema(fn (array $arguments, $record) => [
                 self::currentDn(self::guid($arguments, $record)),
-                self::containerSelect('Move to')->required(),
+                self::containerTree('Move to')->except(fn () => self::dn($arguments, $record)),
             ])
             ->action($this->run('Object moved', fn (array $data, string $guid) => self::ad()->move($guid, $data['container'])));
     }
@@ -341,8 +340,10 @@ class AdActions
         return $this->make('members', 'Members', 'heroicon-o-users')
             ->modalWidth('2xl')
             ->schema(fn (array $arguments, $record) => [
-                self::objectSelect('add', ['user', 'group', 'computer'])->label('Add members'),
-                self::currentSelect('remove', fn () => self::ad()->memberOptions(self::guid($arguments, $record)))->label('Remove current members'),
+                self::objectTree('add', ['user', 'group', 'computer'])->label('Add members')
+                    ->except(fn () => self::dn($arguments, $record)),
+                self::objectTree('remove', ['user', 'group', 'computer', 'contact', 'other'])->among(fn () => self::ad()->members(self::guid($arguments, $record)))
+                    ->label('Remove current members'),
             ])
             ->action($this->run('Members updated', function (array $data, string $guid) {
                 self::ad()->addMembers($guid, $data['add'] ?? []);
@@ -356,8 +357,10 @@ class AdActions
             ->modalHeading('Group membership')
             ->modalWidth('2xl')
             ->schema(fn (array $arguments, $record) => [
-                self::objectSelect('add', ['group'])->label('Add to groups'),
-                self::currentSelect('remove', fn () => self::ad()->groupOptions(self::guid($arguments, $record)))->label('Remove from current groups')
+                self::objectTree('add', ['group'])->label('Add to groups')
+                    ->except(fn () => self::dn($arguments, $record)),
+                self::objectTree('remove', ['group'])->among(fn () => self::ad()->groups(self::guid($arguments, $record)))
+                    ->label('Remove from current groups')
                     ->helperText('The primary group is not listed.'),
             ])
             ->action($this->run('Group membership updated', function (array $data, string $guid) {
@@ -528,10 +531,15 @@ class AdActions
         return $record?->getKey() ?? $arguments['guid'] ?? abort(404);
     }
 
-    /** DN of the container an object is created in, when started from the browser. */
-    private static function container(array $arguments): ?string
+    /** DN of the container an object is created in: the opened one of the browser, otherwise the root of the domain. */
+    private static function container(array $arguments): string
     {
-        return isset($arguments['guid']) ? self::ad()->find($arguments['guid'])->getDn() : null;
+        return isset($arguments['guid']) ? self::dn($arguments, null) : ActiveDirectory::baseDn();
+    }
+
+    private static function dn(array $arguments, $record): string
+    {
+        return self::ad()->find(self::guid($arguments, $record))->getDn();
     }
 
     private static function currentDn(string $guid): TextEntry
@@ -568,25 +576,13 @@ class AdActions
         ];
     }
 
-    private static function containerSelect(string $label = 'Container'): Select
+    private static function containerTree(string $label = 'Container'): DirectoryTree
     {
-        return Select::make('container')->label($label)->searchable()->native(false)
-            ->options(fn () => self::ad()->containerOptions())
-            ->helperText($label === 'Container' ? 'Empty: the root of the domain' : null);
+        return DirectoryTree::make('container')->label($label)->required()->columnSpanFull();
     }
 
-    /** Multi select that searches the directory while typing. */
-    private static function objectSelect(string $name, array $types): Select
+    private static function objectTree(string $name, array $types): DirectoryTree
     {
-        return Select::make($name)->multiple()->searchable()
-            ->searchPrompt('Type to search the directory')
-            ->getSearchResultsUsing(fn (string $search) => self::ad()->options($search, $types))
-            ->getOptionLabelsUsing(fn (array $values) => collect($values)
-                ->mapWithKeys(fn (string $dn) => [$dn => ActiveDirectory::label(Entry::findOrFail($dn))])->all());
-    }
-
-    private static function currentSelect(string $name, Closure $options): Select
-    {
-        return Select::make($name)->multiple()->searchable()->options($options);
+        return DirectoryTree::make($name)->objects($types)->multiple()->columnSpanFull();
     }
 }

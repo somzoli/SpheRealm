@@ -19,6 +19,7 @@
     - Organizational Units: create, edit, rename, move, delete (with content)
     - Domain Computers: create, edit, move, delete, enable/disable, reset account
     - AD Browser: all of the above in a directory tree, with search
+    - Containers, groups and members are picked in the directory tree everywhere, with search
     - DNS: forward and reverse zones (create, delete, dynamic updates, aging), A, AAAA, CNAME, MX, TXT, SRV, PTR, NS and SOA records, with automatic PTR records
 
 ## Dependencies

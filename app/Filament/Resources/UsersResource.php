@@ -16,8 +16,8 @@ use Filament\Actions\BulkAction;
 use App\Filament\Resources\UsersResource\Pages\ManageUsers;
 use App\Filament\Resources\UsersResource\Pages;
 use App\Filament\Resources\UsersResource\RelationManagers;
+use App\Filament\Support\DirectoryTree;
 use App\Models\Users;
-use App\Models\AdGroups;
 use Filament\Forms;
 use Filament\Resources\Resource;
 use Filament\Tables;
@@ -146,9 +146,9 @@ class UsersResource extends Resource
                 ->icon('heroicon-s-inbox-arrow-down')
                 ->color('success')
                 ->schema([
-                    Select::make('name')
+                    DirectoryTree::make('name')
                         ->label('Group')
-                        ->options(AdGroups::query()->pluck('name', 'distinguishedname'))
+                        ->objects(['group'])
                         ->required(),
                 ])
                 ->action(function ($data) {
