@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Agent;
+use App\Models\AgentData;
 use App\Models\AgentEnrollment;
 use App\Models\Client;
 use App\Models\User;
@@ -27,6 +28,9 @@ class Agents
     private const MAX_AGE = 120;
 
     private const LEEWAY = 30;
+
+    /** Operations whose last answer is kept for the time when the agent is not connected. */
+    public const KEPT = ['system.info', 'app.list'];
 
     public function __construct(private RemoteAccess $remote, private AgentPackages $packages) {}
 
@@ -208,6 +212,23 @@ class Agents
         } catch (Throwable) {
             return null; // not running: the other ways of connecting still work
         }
+    }
+
+    // ------------------------------------------------------------- Last known data
+
+    /** Keep an answer of the agent in the place of the previous one. */
+    public function keep(Agent $agent, string $name, array $data): void
+    {
+        $agent->data()->updateOrCreate(['name' => $name], ['data' => $data, 'known_at' => now()]);
+        $agent->update(['seen_at' => now()]);
+    }
+
+    /** @return array<string, array{data: array, at: int}> name of the operation => its last answer, and when it was given (ms) */
+    public function lastKnown(Agent $agent): array
+    {
+        return $agent->data()->get()->mapWithKeys(fn (AgentData $known) => [
+            $known->name => ['data' => $known->data, 'at' => $known->known_at->getTimestampMs()],
+        ])->all();
     }
 
     // --------------------------------------------------------------------- Updates

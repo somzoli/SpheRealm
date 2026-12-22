@@ -6,6 +6,7 @@ use App\Services\AgentPackages;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** The agent program of a computer or phone. */
 class Agent extends Model
@@ -38,5 +39,10 @@ class Agent extends Model
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
+    }
+
+    public function data(): HasMany
+    {
+        return $this->hasMany(AgentData::class);
     }
 }

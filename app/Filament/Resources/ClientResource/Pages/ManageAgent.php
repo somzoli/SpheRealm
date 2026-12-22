@@ -61,4 +61,27 @@ class ManageAgent extends Page
 
         return rtrim($base, '/').'/session?'.$agents->sessionQuery($this->record->agent, auth()->user());
     }
+
+    /** What the agent told last, for the time when it is not connected. */
+    #[Renderless]
+    public function lastKnown(Agents $agents): array
+    {
+        return $agents->lastKnown($this->record->agent);
+    }
+
+    /** The page received a newer answer than the one the agent sent by itself. As text, so Livewire leaves it as it is. */
+    #[Renderless]
+    public function keep(string $name, string $data, Agents $agents): void
+    {
+        $data = json_decode($data, true);
+        abort_unless(in_array($name, Agents::KEPT, true) && is_array($data), 422);
+        $agents->keep($this->record->agent, $name, $data);
+    }
+
+    /** Whether it is worth connecting again. */
+    #[Renderless]
+    public function isOnline(Agents $agents): bool
+    {
+        return $agents->isOnline($this->record->agent);
+    }
 }

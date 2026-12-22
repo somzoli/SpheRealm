@@ -46,6 +46,7 @@ class Connection(
     fun start() {
         onThread { connect() }
         thread.scheduleWithFixedDelay({ if (socket != null) checkIn() }, 1, 1, TimeUnit.HOURS)
+        thread.scheduleWithFixedDelay({ if (socket != null) tell() }, 1, 1, TimeUnit.HOURS)
     }
 
     fun stop() {
@@ -86,6 +87,22 @@ class Connection(
     } catch (error: Exception) {
         Log.w(TAG, "Check in: ${error.message}")
         null
+    }
+
+    /** What the panel shows while the device is not connected. */
+    private fun tell() {
+        try {
+            slow.execute {
+                try {
+                    Api.tell(identity, "system.info", device.info())
+                    Api.tell(identity, "app.list", device.apps())
+                } catch (error: Exception) { // the connection goes on without it
+                    Log.w(TAG, "Tell: ${error.message}")
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // stopped meanwhile
+        }
     }
 
     private fun connect() {
@@ -201,6 +218,7 @@ class Connection(
             if (webSocket === socket) {
                 connectedAt = System.nanoTime()
                 show(State.CONNECTED)
+                tell()
             }
         }
 

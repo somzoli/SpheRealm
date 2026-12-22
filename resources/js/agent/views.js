@@ -2,6 +2,7 @@ import { bytes, crumbs, date, duration } from './format.js';
 import { ask, badge, button, card, h, icon, iconButton, Table, tile, usage } from './ui.js';
 
 // Every view gets { call, run, say, computer } and returns { element, load(), stop() }.
+// device, apps and overview also get known: the time of the stored data they show, or null when it is live.
 // run(work) shows what went wrong; say(text) tells that something is done.
 
 const yes = (value) => (value === null || value === undefined ? null : value ? 'Yes' : 'No');
@@ -10,7 +11,7 @@ const list = (values) => values?.join(', ') || null;
 const flag = (value, good, bad, kind = 'warn') => (value === null || value === undefined ? null : value ? badge(good, 'good') : badge(bad, kind));
 
 /** A phone or tablet. Older versions of the app only send a part of it. */
-export function device({ call, run }) {
+export function device({ call, run, known: at }) {
     const tiles = h('div', { className: 'sa-tiles' });
     const cards = h('div', { className: 'sa-cards' });
     const load = async () => {
@@ -23,7 +24,7 @@ export function device({ call, run }) {
             }),
             usage('memory', 'Memory', info.memory_used, info.memory_total),
             ...info.disks.map((disk) => usage('disk', disk.path, disk.used, disk.total)),
-            tile('clock', 'Running', duration(info.uptime), { note: `since ${date(Date.now() - info.uptime * 1000)}` }));
+            tile('clock', 'Running', duration(info.uptime), { note: `since ${date((at ?? Date.now()) - info.uptime * 1000)}` }));
         const patch = info.security_patch && (Date.now() - new Date(info.security_patch)) / 86400_000;
         cards.replaceChildren(...[
             card('phone', 'Device', {
@@ -61,13 +62,13 @@ export function device({ call, run }) {
             }),
         ].filter(Boolean));
     };
-    return { element: h('div', {}, h('div', { className: 'sa-bar' }, button('Refresh', () => run(load), '', 'refresh')), tiles, cards), load };
+    return { element: h('div', {}, !at && h('div', { className: 'sa-bar' }, button('Refresh', () => run(load), '', 'refresh')), tiles, cards), load };
 }
 
 const STORES = { 'com.android.vending': 'Play Store', 'com.sec.android.app.samsungapps': 'Galaxy Store', 'com.huawei.appmarket': 'AppGallery', 'com.xiaomi.mipicks': 'GetApps', 'org.fdroid.fdroid': 'F-Droid' };
 
 /** The installed apps of a phone. */
-export function apps({ call, run }) {
+export function apps({ call, run, known: at }) {
     let all = [];
     const system = h('input', { type: 'checkbox', className: 'sa-switch', onchange: () => draw() });
     const table = new Table([
@@ -93,12 +94,12 @@ export function apps({ call, run }) {
         draw();
     };
     return {
-        element: h('div', {}, h('div', { className: 'sa-bar' }, table.search('Search apps'), button('Refresh', () => run(load), '', 'refresh'), h('label', { className: 'sa-check' }, system, 'Show system apps')), table.element),
+        element: h('div', {}, h('div', { className: 'sa-bar' }, table.search('Search apps'), !at && button('Refresh', () => run(load), '', 'refresh'), h('label', { className: 'sa-check' }, system, 'Show system apps')), table.element),
         load,
     };
 }
 
-export function overview({ call, run, say, computer }) {
+export function overview({ call, run, say, computer, known: at }) {
     const tiles = h('div', { className: 'sa-tiles' });
     const cards = h('div', { className: 'sa-cards' });
     const power = async (action, label) => {
@@ -123,7 +124,7 @@ export function overview({ call, run, say, computer }) {
             battery && tile('battery', 'Battery', `${battery.level}%`, {
                 part: battery.level / 100, warning: battery.level <= 15 && !battery.charging ? 'Low' : null, note: battery.charging ? 'Plugged in' : 'On battery',
             }),
-            tile('clock', 'Running', duration(info.uptime), { note: `since ${date(Date.now() - info.uptime * 1000)}` }),
+            tile('clock', 'Running', duration(info.uptime), { note: `since ${date((at ?? Date.now()) - info.uptime * 1000)}` }),
         ].filter(Boolean));
         cards.replaceChildren(...[
             card('screen', 'Computer', {
@@ -156,7 +157,7 @@ export function overview({ call, run, say, computer }) {
     };
 
     return {
-        element: h('div', {}, h('div', { className: 'sa-bar' }, button('Refresh', () => run(load), '', 'refresh'), h('span', { className: 'sa-space' }),
+        element: h('div', {}, !at && h('div', { className: 'sa-bar' }, button('Refresh', () => run(load), '', 'refresh'), h('span', { className: 'sa-space' }),
             button('Restart', () => power('restart', 'Restart'), '', 'refresh'), button('Shut down', () => power('shutdown', 'Shut down'), 'sa-danger', 'power')), tiles, cards),
         load,
     };

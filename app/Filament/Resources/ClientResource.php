@@ -94,6 +94,17 @@ class ClientResource extends Resource
             ->url(fn (Client $record) => self::getUrl('agent', ['record' => $record]));
     }
 
+    /** The same page while the agent is not connected: it shows what the agent told last. */
+    private static function lastKnownAction(): Action
+    {
+        return Action::make('lastKnown')
+            ->label('Last known data')
+            ->icon('heroicon-o-clock')
+            ->color('gray')
+            ->visible(fn (Client $record) => $record->agent && auth()->user()->can('manageAgent', $record) && ! self::hasAgent($record))
+            ->url(fn (Client $record) => self::getUrl('agent', ['record' => $record]));
+    }
+
     /** The screen of the computer through its agent. SSH, RDP and VNC stay for computers without one. */
     private static function remoteControlAction(): Action
     {
@@ -272,6 +283,7 @@ class ClientResource extends Resource
             ->recordActions([
                 self::remoteControlAction(),
                 self::agentAction(),
+                self::lastKnownAction(),
                 self::connectAction(),
                 EditAction::make(),
                 DeleteAction::make()

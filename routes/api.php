@@ -7,5 +7,6 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('agent')->controller(AgentController::class)->group(function () {
     Route::post('enroll', 'enroll')->middleware('throttle:60,1');
     Route::post('check-in', 'checkIn');
+    Route::post('data', 'data');
     Route::get('files/{kind}', 'file')->whereIn('kind', ['agent', 'python']);
 });

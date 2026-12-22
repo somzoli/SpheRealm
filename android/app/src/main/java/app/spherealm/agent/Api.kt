@@ -29,6 +29,10 @@ object Api {
     fun checkIn(identity: Identity, name: String): JSONObject =
         post(identity.server!!, "check-in", JSONObject(mapOf("hostname" to name, "os" to Device.system(), "agent" to BuildConfig.VERSION_NAME)), identity)
 
+    /** The panel keeps it and shows it while the device is not connected. */
+    fun tell(identity: Identity, name: String, data: Any): JSONObject =
+        post(identity.server!!, "data", JSONObject().put("name", name).put("data", data), identity)
+
     private fun post(server: String, path: String, data: JSONObject, identity: Identity?, again: Boolean = true): JSONObject {
         if (!isEncrypted(server)) throw ApiException("The address has to be encrypted (https): $server")
         val request = Request.Builder().url("$server/api/agent/$path")

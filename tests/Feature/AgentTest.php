@@ -391,6 +391,49 @@ class AgentTest extends TestCase
         $this->assertSame('Teszt Elek', json_decode(base64_decode($query['token']), true)['user']);
     }
 
+    public function test_last_known_data_is_kept_and_shown_while_the_agent_is_offline(): void
+    {
+        $this->freezeSecond();
+        $agent = $this->agent();
+        $this->gateway();
+        $tell = fn (array $body) => $this->withToken($this->token($agent))->postJson('/api/agent/data', $body);
+        $tell(['name' => 'system.info', 'data' => ['hostname' => 'PC1', 'uptime' => 1]])->assertOk();
+        $this->travel(1)->hours();
+        $tell(['name' => 'system.info', 'data' => ['hostname' => 'PC1', 'uptime' => 1]])->assertOk();
+        $tell(['name' => 'process.list', 'data' => []])->assertUnprocessable();
+        $tell(['name' => 'system.info', 'data' => 'text'])->assertUnprocessable();
+        $this->flushHeaders()->postJson('/api/agent/data', ['name' => 'system.info', 'data' => []])->assertUnauthorized();
+        $this->assertDatabaseCount('agent_data', 1);
+        $this->assertTrue($agent->fresh()->seen_at->equalTo(now()));
+
+        $this->signIn('ViewAny:Client', 'View:Client');
+        Livewire::test(ListClients::class)->assertTableActionHidden('lastKnown', $agent->client);
+        $this->signIn('ViewAny:Client', 'View:Client', 'Manage:Agent');
+        Livewire::test(ListClients::class)->assertTableActionVisible('lastKnown', $agent->client);
+
+        $page = Livewire::test(ManageAgent::class, ['record' => $agent->client_id])->assertOk();
+        // The time is the one of the last answer, also when nothing has changed in it.
+        $this->assertSame(
+            ['system.info' => ['data' => ['hostname' => 'PC1', 'uptime' => 1], 'at' => now()->getTimestampMs()]],
+            $page->call('lastKnown')->effects['returns'][0],
+        );
+        $page->call('keep', 'system.info', '{"hostname":"NEW"}');
+        $this->assertSame('NEW', $agent->data()->sole()->data['hostname']);
+        $page->call('keep', 'process.list', '[]')->assertStatus(422);
+
+        $this->gateway($agent);
+        app(Agents::class)->remove($agent);
+        $this->assertDatabaseCount('agent_data', 0);
+    }
+
+    public function test_live_agent_has_no_button_for_stored_data(): void
+    {
+        $agent = $this->agent();
+        $this->gateway($agent);
+        $this->signIn('ViewAny:Client', 'View:Client', 'Manage:Agent');
+        Livewire::test(ListClients::class)->assertTableActionHidden('lastKnown', $agent->client);
+    }
+
     public function test_settings_of_agents_are_checked(): void
     {
         $this->gateway();

@@ -4,7 +4,7 @@ export class Connection {
     #next = 1;
     #waiting = new Map();
 
-    /** @param events { opened(notice), closed(reason), picture(ArrayBuffer) } */
+    /** @param events { opened(notice), closed(reason, code), picture(ArrayBuffer) } */
     constructor(events) {
         this.events = events;
     }
@@ -13,10 +13,10 @@ export class Connection {
         this.#socket = new WebSocket(url);
         this.#socket.binaryType = 'arraybuffer';
         this.#socket.onmessage = ({ data }) => (typeof data === 'string' ? this.#receive(JSON.parse(data)) : this.events.picture(data));
-        this.#socket.onclose = ({ reason }) => {
+        this.#socket.onclose = ({ reason, code }) => {
             this.#waiting.forEach(({ reject }) => reject(new Error('The connection was lost.')));
             this.#waiting.clear();
-            this.events.closed(reason);
+            this.events.closed(reason, code);
         };
     }
 

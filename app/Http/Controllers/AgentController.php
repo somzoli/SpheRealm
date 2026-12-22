@@ -65,6 +65,19 @@ class AgentController extends Controller
         ]);
     }
 
+    /** The agent tells about its device from time to time, so the panel knows it while it is turned off. */
+    public function data(Request $request): JsonResponse
+    {
+        $agent = $this->agent($request);
+        $known = $request->validate([
+            'name' => ['required', Rule::in(Agents::KEPT)],
+            'data' => ['present', 'array'],
+        ]);
+        $this->agents->keep($agent, $known['name'], $known['data']);
+
+        return response()->json(['kept' => true]);
+    }
+
     public function file(Request $request, string $kind)
     {
         $agent = $this->agent($request);

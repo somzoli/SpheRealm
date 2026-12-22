@@ -12,6 +12,7 @@ spherealm-agent [hidden] { display: none !important; }
 .sa-tabs { display: flex; gap: .25rem; max-width: 100%; overflow-x: auto; padding: .25rem; border-radius: .875rem; background: var(--sa-track); }
 .sa-tabs button { display: inline-flex; align-items: center; gap: .5rem; padding: .45rem .8rem; border-radius: .625rem; white-space: nowrap; font-weight: 500; color: var(--sa-dim); cursor: pointer; transition: background-color .15s, color .15s; }
 .sa-tabs button:hover { color: inherit; }
+.sa-tabs button:disabled { opacity: .45; color: var(--sa-dim); cursor: not-allowed; }
 .sa-tabs button:is([aria-selected="true"], [aria-pressed="true"]) { background: var(--sa-card); color: var(--primary-700); box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
 .dark .sa-tabs button:is([aria-selected="true"], [aria-pressed="true"]) { background: rgb(255 255 255 / .12); color: var(--primary-400); }
 
@@ -50,6 +51,7 @@ spherealm-agent [hidden] { display: none !important; }
 @keyframes sa-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .sa-loading span { animation: none; } }
 
+.sa-stored { display: flex; align-items: center; gap: .625rem; margin-bottom: 1rem; padding: .625rem .875rem; border-radius: .75rem; background: color-mix(in oklab, var(--warning-500) 15%, transparent); }
 .sa-message { margin-bottom: 1rem; padding: .625rem .875rem; border-radius: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; background: color-mix(in oklab, var(--success-500) 15%, transparent); }
 .sa-message.sa-problem { background: color-mix(in oklab, var(--danger-500) 15%, transparent); }
 

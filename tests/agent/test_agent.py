@@ -25,7 +25,7 @@ SOURCE = Path(__file__).resolve().parents[2] / 'agent'
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SOURCE))
 
-from spherealm import api, notice, paths, screen, service, shell, terminal, update  # noqa: E402
+from spherealm import agent, api, notice, paths, screen, service, shell, terminal, update  # noqa: E402
 from spherealm.ops import OPS, certificates, details, files, processes  # noqa: E402
 from spherealm.remote import helper, keys  # noqa: E402
 from spherealm.shell import OpError  # noqa: E402
@@ -561,6 +561,29 @@ class ApiTest(unittest.TestCase):
 
 
 @unittest.skipIf(sys.platform == 'win32', 'run.sh is for Unix')
+class KnownTest(unittest.TestCase):
+    def test_panel_is_told_again_and_a_failure_does_not_end_the_connection(self):
+        posts, waits = [], []
+
+        def post(path, data):
+            posts.append((path, data))
+            if len(posts) == 1:
+                raise api.ApiError('The panel cannot be reached')
+
+        async def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 3:
+                raise asyncio.CancelledError
+
+        me = agent.Agent.__new__(agent.Agent)
+        me.api = mock.Mock(post=post)
+        with mock.patch.dict(OPS, {'system.info': lambda: {'hostname': 'pc'}}), mock.patch.object(agent.asyncio, 'sleep', sleep), self.assertLogs('agent', 'WARNING'):
+            with self.assertRaises(asyncio.CancelledError):
+                asyncio.run(me.keep_known())
+        self.assertEqual(posts, [('data', {'name': 'system.info', 'data': {'hostname': 'pc'}})] * 2)
+        self.assertEqual(waits[1:], [agent.TELL_EVERY] * 2)
+
+
 class UpdateTest(unittest.TestCase):
     """The real run.sh with small stand-ins for the agent and its Python, in a temporary folder."""
 

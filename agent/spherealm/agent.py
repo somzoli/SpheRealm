@@ -26,6 +26,7 @@ from .ws import BINARY, TEXT, Closed, WebSocket
 log = logging.getLogger('agent')
 
 CHECK_EVERY = 3600
+TELL_EVERY = 900  # seconds between the data the panel keeps for the time this computer is off
 SILENCE = 90  # seconds without a ping from the gateway
 TRY_FOR = 300  # seconds an update has to connect to the panel
 QUIET_OPS = ('file.chunk', 'file.read')
@@ -104,7 +105,7 @@ class Agent:
         return answer
 
     async def serve(self) -> None:
-        helpers = [asyncio.ensure_future(task) for task in (self.keep_updated(), self.keep_notice(), self.receive())]
+        helpers = [asyncio.ensure_future(task) for task in (self.keep_updated(), self.keep_notice(), self.keep_known(), self.receive())]
         try:
             done, _ = await asyncio.wait(helpers, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
@@ -194,6 +195,17 @@ class Agent:
             await asyncio.sleep(REFRESH)
             if self.sessions:
                 await self.refresh_notice()
+
+    async def keep_known(self) -> None:
+        """Tell the panel about this computer, so it can show the last known data while it is off."""
+        await asyncio.sleep(random.uniform(2, 20))  # every computer comes back at once after the gateway was restarted
+        while True:
+            try:
+                info = await asyncio.to_thread(OPS['system.info'])
+                await asyncio.to_thread(self.api.post, 'data', {'name': 'system.info', 'data': info})
+            except Exception as error:  # the connection goes on without it
+                log.warning('The panel did not get the data of this computer: %s', error)
+            await asyncio.sleep(TELL_EVERY)
 
     def stream(self, session: str):
         """A function that sends bytes to the browser of a session."""
