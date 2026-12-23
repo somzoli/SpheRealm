@@ -33,7 +33,7 @@ class AgentService : Service(), ScreenShare.User {
     override fun onCreate() {
         super.onCreate()
         notifications.createNotificationChannel(NotificationChannel(CONNECTION, getString(R.string.channel_connection), NotificationManager.IMPORTANCE_LOW))
-        notifications.createNotificationChannel(NotificationChannel(SESSIONS, getString(R.string.channel_sessions), NotificationManager.IMPORTANCE_DEFAULT))
+        notifications.deleteNotificationChannel("sessions") // of earlier versions
         notifications.createNotificationChannel(NotificationChannel(SCREEN, getString(R.string.channel_screen), NotificationManager.IMPORTANCE_HIGH))
         stayForeground(false)
 
@@ -43,7 +43,7 @@ class AgentService : Service(), ScreenShare.User {
             return
         }
         val screen = ScreenShare(this, this).also { this.screen = it }
-        connection = Connection(identity, Device(this), screen, { state -> main.post { show(state) } }, ::showSessions).also { it.start() }
+        connection = Connection(identity, Device(this), screen, { state -> main.post { show(state) } }).also { it.start() }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
     }
 
@@ -79,7 +79,6 @@ class AgentService : Service(), ScreenShare.User {
         }
         connection = null
         screen.also { screen = null }?.close() // in this order: see ended()
-        notifications.cancel(2)
         notifications.cancel(3)
         publish(null as Connection.State?)
         super.onDestroy()
@@ -93,18 +92,6 @@ class AgentService : Service(), ScreenShare.User {
     }
 
     private fun connectionNotice(state: Connection.State) = builder(CONNECTION).setContentTitle(getString(text(state))).build()
-
-    /** Called on the thread of the connection. */
-    private fun showSessions(people: Collection<String>): String {
-        if (people.isEmpty()) {
-            notifications.cancel(2)
-            return ""
-        }
-        val allowed = notifications.areNotificationsEnabled() &&
-            notifications.getNotificationChannel(SESSIONS)?.importance != NotificationManager.IMPORTANCE_NONE
-        notifications.notify(2, builder(SESSIONS).setContentTitle(getString(R.string.session_title, people.joinToString(", "))).setContentText(getString(R.string.session_text)).build())
-        return if (allowed) "shown" else "Notifications are turned off on the device, so its user was not told."
-    }
 
     // ---------------------------------------------------------------------- Screen
 
@@ -145,7 +132,6 @@ class AgentService : Service(), ScreenShare.User {
 
     companion object {
         private const val CONNECTION = "connection"
-        private const val SESSIONS = "sessions"
         private const val SCREEN = "screen"
 
         const val SESSION = "session"

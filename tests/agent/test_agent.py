@@ -26,7 +26,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(SOURCE))
 
 from spherealm import agent, api, notice, paths, screen, service, shell, terminal, update  # noqa: E402
-from spherealm.ops import OPS, certificates, details, files, processes  # noqa: E402
+from spherealm.ops import OPS, certificates, details, files, processes, system  # noqa: E402
 from spherealm.remote import helper, keys  # noqa: E402
 from spherealm.shell import OpError  # noqa: E402
 
@@ -582,6 +582,78 @@ class KnownTest(unittest.TestCase):
                 asyncio.run(me.keep_known())
         self.assertEqual(posts, [('data', {'name': 'system.info', 'data': {'hostname': 'pc'}})] * 2)
         self.assertEqual(waits[1:], [agent.TELL_EVERY] * 2)
+
+
+@unittest.skipIf(sys.platform == 'win32', 'sh is for Unix')
+class PowerTest(unittest.TestCase):
+    """Nothing is turned off: the programs are only looked at."""
+
+    def test_command_of_every_system(self):
+        for name, start, stop in (('LINUX', 'reboot', 'poweroff'), ('MACOS', '-r', '-h'), ('WINDOWS', '/r', '/s')):
+            systems = {**dict.fromkeys(('LINUX', 'MACOS', 'WINDOWS'), False), name: True}
+            with mock.patch.multiple(system, **systems), mock.patch.object(system, 'run') as run, mock.patch.object(system, 'launch') as launch:
+                for action, word in (('restart', start), ('shutdown', stop)):
+                    system.power(action)
+                    self.assertIn(word, (launch if name == 'MACOS' else run).call_args.args)
+                with self.assertRaises(OpError):
+                    system.power('explode')
+                self.assertEqual(2, run.call_count + launch.call_count)
+
+    def test_program_that_goes_on_in_the_background_is_not_waited_for(self):
+        started = time.monotonic()
+        shell.launch('/bin/sh', '-c', '(sleep 4; exec true "$0") &', '-r')
+        self.assertLess(time.monotonic() - started, 2)
+        with self.assertRaisesRegex(OpError, 'NOT super-user'):
+            shell.launch('/bin/sh', '-c', 'echo NOT super-user >&2; exit 1')
+
+
+class TellingTest(unittest.TestCase):
+    def test_user_is_only_told_about_files_screen_and_terminal(self):
+        async def scenario():
+            with mock.patch.object(agent, 'load_config', dict), mock.patch.object(agent, 'Api'):
+                me = agent.Agent()
+            sent, people = [], []
+
+            async def send(**message):
+                sent.append(message)
+
+            async def start_screen(session):
+                self.assertEqual(['Ann'], people[-1])  # before the screen is shown
+                me.screens[session] = mock.AsyncMock()
+                return {}
+            me.send, me.start_screen = send, start_screen
+            me.notice.update = lambda names, text: people.append(names) or ('shown' if names else '')
+
+            async def ask(op, session='a'):
+                await me.answer({'s': session, 'id': 1, 'op': op})
+                self.assertTrue(sent[-1]['ok'], sent[-1])
+
+            quiet = {name: lambda **_: None for name in ('system.info', 'process.list', 'file.list')}
+            with mock.patch.dict(OPS, quiet):
+                await me.begin_session({'s': 'a', 'user': 'Ann', 'kind': 'management', 'n': 1})
+                self.assertEqual({'t': 'opened', 's': 'a', 'notice': ''}, sent[-1])
+                await ask('system.info')
+                await ask('process.list')
+                self.assertEqual([], people)
+
+                await ask('screen.start')
+                self.assertEqual('shown', sent[-2]['notice'])
+                await ask('screen.stop')
+                self.assertEqual([], people[-1])
+                self.assertEqual({'t': 'notice', 's': 'a', 'notice': ''}, sent[-2])
+
+                await ask('file.list')
+                count = len(people)
+                await ask('file.list')
+                self.assertEqual((['Ann'], count), (people[-1], len(people)))
+
+                await me.begin_session({'s': 'b', 'user': 'Bob', 'kind': 'desktop', 'n': 2})
+                self.assertEqual(['Ann', 'Bob'], people[-1])
+                await me.end_session('a')
+                self.assertEqual(['Bob'], people[-1])
+                await me.end_session('b')
+                self.assertEqual([], people[-1])
+        asyncio.run(scenario())
 
 
 class UpdateTest(unittest.TestCase):

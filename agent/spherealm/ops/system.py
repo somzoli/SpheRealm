@@ -7,7 +7,7 @@ import socket
 import time
 
 from ..paths import LINUX, MACOS, WINDOWS
-from ..shell import OpError, as_list, powershell, run
+from ..shell import OpError, as_list, launch, powershell, run
 from .details import details
 
 
@@ -111,12 +111,13 @@ def power(action: str) -> None:
     if action not in ('restart', 'shutdown'):
         raise OpError('Unknown action.')
     if WINDOWS:
-        run('shutdown.exe', '/r' if action == 'restart' else '/s', '/t', '5')
+        run('shutdown.exe', '/r' if action == 'restart' else '/s', '/f', '/t', '5')
     elif MACOS:
-        # A minute is the shortest delay that still lets the answer out.
-        run('shutdown', '-r' if action == 'restart' else '-h', '+1')
+        # In the background after a few seconds, so the answer gets out. The shortest delay of shutdown itself is a minute on older versions.
+        launch('/bin/sh', '-c', '(sleep 3; exec shutdown "$0" now) &', '-r' if action == 'restart' else '-h')
     else:
-        run('systemctl', '--no-block', 'reboot' if action == 'restart' else 'poweroff')
+        # Since version 257 of systemd a program of a user can also hold up the administrator. The panel has asked already.
+        run('systemctl', '--no-block', '--ignore-inhibitors', 'reboot' if action == 'restart' else 'poweroff')
 
 
 OPS = {'system.info': info, 'system.power': power}

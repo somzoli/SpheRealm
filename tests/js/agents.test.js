@@ -5,6 +5,7 @@ import { after, test } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import { Agents } from '../../gateway/agents.js';
 import { bytes, crumbs, sorted } from '../../resources/js/agent/format.js';
+import { ask } from '../../resources/js/agent/ui.js';
 import { keyEvents, readPart, toRgba, Wheel } from '../../resources/js/agent/input.js';
 
 // The agents here are plain WebSockets of the test: nothing is carried out.
@@ -51,6 +52,8 @@ test('answers only reach the session that asked', async () => {
     assert.deepEqual([request.t, request.s, request.id], ['req', second, 7]);
     agent.say({ t: 'res', s: second, id: 7, ok: true, data: 'done' });
     assert.equal((await two.next()).data, 'done');
+    agent.say({ t: 'notice', s: second, notice: 'shown' });
+    assert.deepEqual(await two.next(), { event: 'notice', notice: 'shown' });
 
     const entry = records.find(({ event }) => event === 'operation');
     assert.deepEqual([entry.user, entry.op], ['Admin', 'certificate.add']);
@@ -165,4 +168,28 @@ test('values are shown in a readable form', () => {
     assert.deepEqual(crumbs('C:\\Users\\a').map(([, path]) => path), ['C:\\', 'C:\\Users', 'C:\\Users\\a']);
     assert.deepEqual(crumbs('/var/log').map(([, path]) => path), ['/', '/var', '/var/log']);
     assert.deepEqual(sorted([{ a: 10 }, { a: null }, { a: 9 }], 'a', true).map(({ a }) => a), [10, 9, null]);
+});
+
+test('a question without a field can be answered', async () => {
+    // Only as much of a page as the dialog needs.
+    let dialog;
+    class Element extends EventTarget {
+        append() {}
+        remove() {}
+        setAttribute() {}
+        select() {}
+        showModal() {}
+    }
+    globalThis.document = { createElement: (tag) => (tag === 'dialog' ? (dialog = new Element()) : new Element()), body: new Element() };
+    try {
+        for (const [options, value, expected] of [[{}, 'ok', true], [{}, '', null], [{ input: 'name' }, 'ok', 'name']]) {
+            const answer = ask('Restart PC?', 'Work is lost.', options);
+            if (options.input) Object.defineProperty(Element.prototype, 'value', { value: options.input, configurable: true });
+            dialog.returnValue = value;
+            dialog.dispatchEvent(new Event('close'));
+            assert.equal(await answer, expected);
+        }
+    } finally {
+        delete globalThis.document;
+    }
 });

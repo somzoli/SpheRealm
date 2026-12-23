@@ -1,4 +1,4 @@
-"""The notice on the screen of the computer while somebody is connected.
+"""The notice on the screen of the computer while somebody uses its files, screen or terminal.
 
 The agent writes who is connected into notice.json and starts one window for every user who is
 logged in. The window belongs to that user, so it does not close by itself only when the file says
@@ -37,8 +37,7 @@ class Notice:
     def update(self, people: list, text: str) -> str:
         """Show it while there are people. Returns what the administrator should know."""
         if not people:
-            NOTICE.unlink(missing_ok=True)
-            self.windows.clear()
+            NOTICE.unlink(missing_ok=True)  # the windows close by themselves, and are kept here until then
             self.notified.clear()
             self.told.clear()
             return ''

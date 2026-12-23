@@ -45,6 +45,17 @@ class SpheRealmAgent extends HTMLElement {
         this.status.replaceChildren(h('span', { className: `sa-state ${kind && `sa-is-${kind}`}` }, text), ...more);
     }
 
+    /** What the user of the computer knows about it. Only files, remote control and terminals are told to them. */
+    #told(notice) {
+        const told = {
+            '': '',
+            shown: 'The user sees a notice about it.',
+            terminal: 'The users logged in on a terminal were told about it.',
+            nobody: 'Nobody is logged in on the computer, so there is no notice.',
+        }[notice ?? ''];
+        this.#state('good', 'Connected', told ?? h('span', { className: 'sa-bad' }, notice));
+    }
+
     async #open() {
         this.gone = false;
         clearTimeout(this.looking);
@@ -53,14 +64,10 @@ class SpheRealmAgent extends HTMLElement {
         this.connection = new Connection({
             opened: (notice) => {
                 this.#live(true);
-                const told = {
-                    shown: 'The user sees a notice about it.',
-                    terminal: 'The users logged in on a terminal were told about it.',
-                    nobody: 'Nobody is logged in on the computer, so there is no notice.',
-                }[notice];
-                this.#state('good', 'Connected', told ?? h('span', { className: 'sa-bad' }, notice));
+                this.#told(notice);
                 this.#show(this.names[location.hash.slice(1)] ? location.hash.slice(1) : Object.keys(this.names)[0]);
             },
+            notice: (notice) => this.#told(notice),
             picture: (data) => this.view?.picture?.(data),
             closed: (reason, code) => {
                 this.view?.stop?.();

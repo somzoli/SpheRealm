@@ -10,6 +10,8 @@ use App\Services\ActiveDirectory;
 use App\Services\Agents;
 use App\Services\RemoteAccess;
 use Filament\Forms;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
@@ -35,10 +37,62 @@ class ClientResource extends Resource
     protected static ?int $navigationSort = 1;
     protected static ?string $modelLabel = 'device';
 
+    private const TYPES = [
+        'linux' => 'Linux',
+        'windows' => 'Windows',
+        'macos' => 'MacOs',
+        'android' => 'Android',
+    ];
+
     public static function form(Schema $schema): Schema
     {
         return $schema
             ->components(self::fields());
+    }
+
+    public static function infolist(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Section::make('Device')
+                    ->columnSpanFull()
+                    ->columns(3)
+                    ->schema([
+                        TextEntry::make('name'),
+                        TextEntry::make('hostname')->label('Host name')->placeholder('None'),
+                        TextEntry::make('ip')->label('IP address')->placeholder('None'),
+                        TextEntry::make('type')->formatStateUsing(fn (string $state) => self::TYPES[$state] ?? $state),
+                        TextEntry::make('port')
+                            ->state(fn (Client $record) => $record->port ?? (RemoteAccess::protocol($record) ? RemoteAccess::port($record).' (default)' : null))
+                            ->placeholder('None'),
+                        TextEntry::make('description')->placeholder('None'),
+                    ]),
+                Section::make('Agent')
+                    ->columnSpanFull()
+                    ->columns(3)
+                    ->schema([
+                        TextEntry::make('agent.id')
+                            ->label('State')
+                            ->badge()
+                            ->placeholder('No agent is installed')
+                            ->formatStateUsing(fn (Client $record) => self::agentState($record))
+                            ->color(fn (Client $record) => self::agentColor($record)),
+                        TextEntry::make('agent.os')->label('System')->placeholder('Unknown')->visible(fn (Client $record) => (bool) $record->agent),
+                        TextEntry::make('agent.version')->label('Version')->placeholder('Unknown')->visible(fn (Client $record) => (bool) $record->agent),
+                        TextEntry::make('agent.seen_at')->label('Last seen')->since()->dateTimeTooltip()->placeholder('Never')->visible(fn (Client $record) => (bool) $record->agent),
+                        TextEntry::make('agent.problem')->label('Problem')->color('danger')->visible(fn (Client $record) => filled($record->agent?->problem)),
+                    ]),
+            ]);
+    }
+
+    private static function agentState(Client $record): string
+    {
+        return app(Agents::class)->isOnline($record->agent) ? 'Connected' : 'Offline';
+    }
+
+    private static function agentColor(Client $record): string
+    {
+        return app(Agents::class)->isOnline($record->agent) ? 'success' : 'gray';
     }
 
     private static function fields(): array
@@ -61,12 +115,7 @@ class ClientResource extends Resource
             Forms\Components\Select::make('type')
                 ->required()
                 ->label('Type')
-                ->options([
-                    'linux' => 'Linux',
-                    'windows' => 'Windows',
-                    'macos' => 'MacOs',
-                    'android' => 'Android',
-                ]),
+                ->options(self::TYPES),
             Forms\Components\TextInput::make('port')
                 ->integer()
                 ->minValue(1)
@@ -84,29 +133,31 @@ class ClientResource extends Resource
         return auth()->user()->can('manageAgent', $record) && app(Agents::class)->isOnline($record->agent);
     }
 
-    private static function agentAction(): Action
+    /** What the agent tells, or what it told last while it is not connected. */
+    public static function agentDataAction(): Action
     {
-        return Action::make('agent')
-            ->label('Connect (agent)')
-            ->icon('heroicon-o-play')
-            ->color('success')
-            ->visible(fn (Client $record) => self::hasAgent($record))
+        return Action::make('agentData')
+            ->label('Agent data')
+            ->icon('heroicon-o-cpu-chip')
+            ->color('primary')
+            ->visible(fn (Client $record) => $record->agent && auth()->user()->can('manageAgent', $record))
             ->url(fn (Client $record) => self::getUrl('agent', ['record' => $record]));
     }
 
-    /** The same page while the agent is not connected: it shows what the agent told last. */
-    private static function lastKnownAction(): Action
+    public static function editAction(): EditAction
     {
-        return Action::make('lastKnown')
-            ->label('Last known data')
-            ->icon('heroicon-o-clock')
-            ->color('gray')
-            ->visible(fn (Client $record) => $record->agent && auth()->user()->can('manageAgent', $record) && ! self::hasAgent($record))
-            ->url(fn (Client $record) => self::getUrl('agent', ['record' => $record]));
+        return EditAction::make()->schema(self::fields());
+    }
+
+    public static function deleteAction(): DeleteAction
+    {
+        return DeleteAction::make()
+            // The agent is deleted with the computer, so its connection has to end too.
+            ->before(fn (Client $record, Agents $agents) => $record->agent && $agents->remove($record->agent));
     }
 
     /** The screen of the computer through its agent. SSH, RDP and VNC stay for computers without one. */
-    private static function remoteControlAction(): Action
+    public static function remoteControlAction(): Action
     {
         return Action::make('remoteControl')
             ->label('Remote control')
@@ -206,6 +257,9 @@ class ClientResource extends Resource
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->with('agent'))
+            // Remote control and the connections are on the page of the device.
+            ->recordAction(null)
+            ->recordUrl(fn (Client $record) => self::canView($record) ? self::getUrl('view', ['record' => $record]) : null)
             ->columns([
                 Tables\Columns\TextColumn::make('name')
                 ->searchable()
@@ -225,8 +279,8 @@ class ClientResource extends Resource
                 ->label('Agent')
                 ->badge()
                 ->placeholder('None')
-                ->formatStateUsing(fn (Client $record) => app(Agents::class)->isOnline($record->agent) ? 'Connected' : 'Offline')
-                ->color(fn (Client $record) => app(Agents::class)->isOnline($record->agent) ? 'success' : 'gray')
+                ->formatStateUsing(fn (Client $record) => self::agentState($record))
+                ->color(fn (Client $record) => self::agentColor($record))
                 ->tooltip(fn (Client $record) => $record->agent?->problem ?? ($record->agent?->seen_at ? 'Last seen '.$record->agent->seen_at->diffForHumans() : null)),
                 Tables\Columns\TextColumn::make('description')
                 ->searchable()
@@ -281,14 +335,9 @@ class ClientResource extends Resource
                 ->color('warning'),
             ])
             ->recordActions([
-                self::remoteControlAction(),
-                self::agentAction(),
-                self::lastKnownAction(),
-                self::connectAction(),
-                EditAction::make(),
-                DeleteAction::make()
-                    // The agent is deleted with the computer, so its connection has to end too.
-                    ->before(fn (Client $record, Agents $agents) => $record->agent && $agents->remove($record->agent)),
+                self::agentDataAction(),
+                self::editAction(),
+                self::deleteAction(),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
@@ -310,6 +359,7 @@ class ClientResource extends Resource
         return [
             'index' => Pages\ListClients::route('/'),
             'create' => Pages\CreateClient::route('/create'),
+            'view' => Pages\ViewClient::route('/{record}'),
             'agent' => Pages\ManageAgent::route('/{record}/agent'),
             //'edit' => Pages\EditClient::route('/{record}/edit'),
         ];

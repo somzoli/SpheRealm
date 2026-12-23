@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\Settings as SettingsPage;
 use App\Filament\Resources\ClientResource\Pages\ListClients;
+use App\Filament\Resources\ClientResource;
 use App\Filament\Resources\ClientResource\Pages\ManageAgent;
+use App\Filament\Resources\ClientResource\Pages\ViewClient;
 use App\Models\Agent;
 use App\Models\Client;
 use App\Models\User;
@@ -300,20 +302,45 @@ class AgentTest extends TestCase
 
     // ---------------------------------------------------------------------- Pages
 
-    public function test_connect_button_depends_on_the_agent_and_the_permission(): void
+    public function test_row_of_a_device_opens_its_page_and_has_no_connect_buttons(): void
     {
         [$online, $offline] = [$this->agent('ON')->client, $this->agent('OFF')->client];
+        $without = Client::create(['name' => 'BARE', 'type' => 'linux', 'ip' => '192.0.2.9']);
+        $this->gateway($online->agent);
+        $this->signIn('ViewAny:Client', 'View:Client', 'Update:Client', 'Manage:Agent');
+        $list = Livewire::test(ListClients::class)
+            ->assertTableActionDoesNotExist('remoteControl')->assertTableActionDoesNotExist('connect')
+            ->assertTableActionVisible('agentData', $online)->assertTableActionVisible('agentData', $offline)
+            ->assertTableActionHidden('agentData', $without)->assertTableActionVisible('edit', $online);
+        $table = $list->instance()->getTable();
+        $this->assertSame(ClientResource::getUrl('view', ['record' => $online]), $table->getRecordUrl($online));
+        $this->assertNull($table->getRecordAction($online));
+
+        $this->signIn('ViewAny:Client', 'View:Client');
+        Livewire::test(ListClients::class)->assertTableActionHidden('agentData', $online);
+    }
+
+    public function test_connect_buttons_of_the_device_page_depend_on_the_agent_and_the_permission(): void
+    {
+        [$online, $offline] = [$this->agent('ON')->client, $this->agent('OFF')->client];
+        $without = Client::create(['name' => 'BARE', 'type' => 'linux', 'ip' => '192.0.2.9']);
         $this->gateway($online->agent);
         $this->signIn('ViewAny:Client', 'View:Client', 'Manage:Agent');
-        Livewire::test(ListClients::class)
-            ->assertTableActionVisible('remoteControl', $online)
-            ->assertTableActionVisible('agent', $online)->assertTableActionHidden('connect', $online)
-            ->assertTableActionHidden('remoteControl', $offline)
-            ->assertTableActionHidden('agent', $offline)->assertTableActionVisible('connect', $offline);
+        $page = fn (Client $client) => Livewire::test(ViewClient::class, ['record' => $client->id])->assertOk();
+        $page($online)->assertSee('Connected')->assertActionVisible('remoteControl')->assertActionVisible('agentData')
+            ->assertActionHidden('connect')->assertActionHidden('edit')->assertActionHidden('delete');
+        $page($offline)->assertSee('Offline')->assertActionHidden('remoteControl')->assertActionVisible('agentData')->assertActionVisible('connect');
+        $page($without)->assertSee('No agent is installed')->assertSee('22 (default)')
+            ->assertActionHidden('remoteControl')->assertActionHidden('agentData')->assertActionVisible('connect');
 
         // Without the permission for the agent the direct connection is left.
-        $this->signIn('ViewAny:Client', 'View:Client');
-        Livewire::test(ListClients::class)->assertTableActionHidden('agent', $online)->assertTableActionVisible('connect', $online);
+        $this->signIn('ViewAny:Client', 'View:Client', 'Update:Client');
+        $page($online)->assertActionHidden('remoteControl')->assertActionHidden('agentData')->assertActionVisible('connect')
+            ->callAction('edit', ['description' => 'Reception'])->assertHasNoActionErrors()->assertSee('Reception');
+        $this->assertSame('Reception', $online->fresh()->description);
+
+        $this->signIn('ViewAny:Client');
+        Livewire::test(ViewClient::class, ['record' => $online->id])->assertForbidden();
     }
 
     public function test_phone_is_enrolled_with_a_qr_code(): void
@@ -360,8 +387,8 @@ class AgentTest extends TestCase
         $agent = $phone->agent()->create(['secret' => 'secret', 'target' => 'android', 'hostname' => 'Pixel', 'version' => '0.1.0']);
         $this->gateway($agent);
         $this->signIn('ViewAny:Client', 'View:Client', 'Manage:Agent');
-        Livewire::test(ListClients::class)
-            ->assertTableActionVisible('agent', $phone)->assertTableActionHidden('remoteControl', $phone)->assertTableActionHidden('connect', $phone);
+        Livewire::test(ViewClient::class, ['record' => $phone->id])
+            ->assertActionVisible('agentData')->assertActionHidden('remoteControl')->assertActionHidden('connect');
         Livewire::test(ManageAgent::class, ['record' => $phone->id])->assertOk()->assertSee('data-mobile="1"', false)->assertActionHidden('connect');
     }
 
@@ -406,11 +433,7 @@ class AgentTest extends TestCase
         $this->assertDatabaseCount('agent_data', 1);
         $this->assertTrue($agent->fresh()->seen_at->equalTo(now()));
 
-        $this->signIn('ViewAny:Client', 'View:Client');
-        Livewire::test(ListClients::class)->assertTableActionHidden('lastKnown', $agent->client);
         $this->signIn('ViewAny:Client', 'View:Client', 'Manage:Agent');
-        Livewire::test(ListClients::class)->assertTableActionVisible('lastKnown', $agent->client);
-
         $page = Livewire::test(ManageAgent::class, ['record' => $agent->client_id])->assertOk();
         // The time is the one of the last answer, also when nothing has changed in it.
         $this->assertSame(
@@ -424,14 +447,6 @@ class AgentTest extends TestCase
         $this->gateway($agent);
         app(Agents::class)->remove($agent);
         $this->assertDatabaseCount('agent_data', 0);
-    }
-
-    public function test_live_agent_has_no_button_for_stored_data(): void
-    {
-        $agent = $this->agent();
-        $this->gateway($agent);
-        $this->signIn('ViewAny:Client', 'View:Client', 'Manage:Agent');
-        Livewire::test(ListClients::class)->assertTableActionHidden('lastKnown', $agent->client);
     }
 
     public function test_settings_of_agents_are_checked(): void

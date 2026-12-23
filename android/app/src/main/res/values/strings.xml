@@ -2,11 +2,11 @@
 <resources>
     <string name="app_name">SpheRealm Agent</string>
     <string name="not_enrolled">This device is not connected to a panel.\n\nScan the QR code from Settings, Agents in the panel with the camera, then choose “Open the app” on the page.</string>
-    <string name="what_it_does">Administrators of the panel can see the hardware, system, security settings, battery, memory, storage, network, mobile operator and the list of installed apps of this device. The panel keeps the last known data, and shows it while the device is not connected. They cannot see your files, messages or location. You are notified while somebody looks at it.\n\nThey can ask to see your screen. It is only shown after you allow it, each time, and you can stop it whenever you like. While it is shown they see everything on it, also messages and notifications. They cannot control the device.</string>
+    <string name="what_it_does">Administrators of the panel can see the hardware, system, security settings, battery, memory, storage, network, mobile operator and the list of installed apps of this device. The panel keeps the last known data, and shows it while the device is not connected. They cannot see your files, messages or location. You are not notified when they look at these.\n\nThey can ask to see your screen. It is only shown after you allow it, each time, and you can stop it whenever you like. While it is shown they see everything on it, also messages and notifications. They cannot control the device.</string>
     <string name="battery">Allow running in the background</string>
     <string name="battery_why">Android may stop the connection to save the battery. Allow it to keep the device reachable.</string>
     <string name="notifications">Allow notifications</string>
-    <string name="notifications_why">Notifications are off, so you are not told when an administrator is connected.</string>
+    <string name="notifications_why">Notifications are off, so an administrator cannot ask to see your screen.</string>
     <string name="disconnect">Disconnect this device</string>
     <string name="disconnect_question">The panel cannot reach this device any more. A new QR code is needed to connect it again.</string>
     <string name="enroll_title">Connect this device?</string>
@@ -22,9 +22,6 @@
     <string name="offline">No connection, trying again</string>
     <string name="removed">The panel does not know this device any more. Ask for a new QR code.</string>
     <string name="channel_connection">Connection</string>
-    <string name="channel_sessions">Administrators</string>
-    <string name="session_title">%1$s is connected to this device</string>
-    <string name="session_text">They can see information about the device.</string>
     <string name="channel_screen">Showing the screen</string>
     <string name="screen_title">%1$s asks to see your screen</string>
     <string name="screen_question">They will see everything on it, also messages and notifications, until you stop it.</string>

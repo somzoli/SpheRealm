@@ -26,8 +26,6 @@ class Connection(
     private val device: Device,
     private val screen: ScreenShare,
     private val onState: (State) -> Unit,
-    /** Tells the user who is connected. Returns what the administrator should know about it. */
-    private val onSessions: (Collection<String>) -> String,
 ) {
     /** An administrator. Binary messages for the browser start with the number. */
     private class Session(val user: String, val number: Int)
@@ -151,7 +149,6 @@ class Connection(
         if (sessions.isNotEmpty()) {
             sessions.keys.forEach(screen::left)
             sessions.clear()
-            onSessions(emptyList())
         }
     }
 
@@ -160,11 +157,11 @@ class Connection(
         when (message.optString("t")) {
             "open" -> {
                 sessions[session] = Session(message.optString("user"), message.optInt("n"))
-                from.send(JSONObject().put("t", "opened").put("s", session).put("notice", onSessions(people())).toString())
+                // The user is only told about the screen, and is asked before it is shown.
+                from.send(JSONObject().put("t", "opened").put("s", session).put("notice", "").toString())
             }
             "close" -> if (sessions.remove(session) != null) {
                 screen.left(session)
-                onSessions(people())
             }
             "req" -> if (message.optString("op") == "app.list" && session in sessions) {
                 slow.execute {
@@ -184,8 +181,6 @@ class Connection(
             )
         }
     }
-
-    private fun people() = sessions.values.map { it.user }.distinct()
 
     private fun showScreen(to: WebSocket, id: String, session: Session, quality: String) {
         val number = ByteBuffer.allocate(4).putInt(session.number).array()

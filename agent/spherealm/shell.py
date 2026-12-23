@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import subprocess
+import tempfile
 
 from .paths import WINDOWS
 
@@ -37,6 +38,20 @@ def run(*command: str, timeout: float = 30, data: bytes = None, check: bool = Tr
         problem = result.stderr.decode('utf-8', 'replace').strip() or output.strip()
         raise OpError(problem[-2000:] or f'{command[0]} failed ({result.returncode}).')
     return output
+
+
+def launch(*command: str, timeout: float = 30) -> None:
+    """For a program that goes on in the background: with run() its other half would keep the output open, and nobody would get an answer."""
+    with tempfile.TemporaryFile() as output:
+        try:
+            code = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=output, stderr=output, timeout=timeout, env=environment(), **FLAGS).returncode
+        except FileNotFoundError:
+            raise OpError(f'{command[0]} is not installed on this computer.') from None
+        except subprocess.TimeoutExpired:
+            raise OpError(f'{command[0]} did not finish in {timeout:.0f} seconds.') from None
+        if code:
+            output.seek(0)
+            raise OpError(output.read().decode('utf-8', 'replace').strip()[-2000:] or f'{command[0]} failed ({code}).')
 
 
 def succeeds(*command: str) -> bool:

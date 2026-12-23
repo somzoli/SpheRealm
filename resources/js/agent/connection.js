@@ -4,7 +4,7 @@ export class Connection {
     #next = 1;
     #waiting = new Map();
 
-    /** @param events { opened(notice), closed(reason, code), picture(ArrayBuffer) } */
+    /** @param events { opened(notice), notice(notice), closed(reason, code), picture(ArrayBuffer) } */
     constructor(events) {
         this.events = events;
     }
@@ -46,6 +46,10 @@ export class Connection {
     #receive(message) {
         if (message.event === 'opened') {
             this.events.opened(message.notice);
+            return;
+        }
+        if (message.event === 'notice') {
+            this.events.notice(message.notice);
             return;
         }
         const waiting = this.#waiting.get(message.id);

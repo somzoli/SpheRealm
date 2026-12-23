@@ -112,7 +112,7 @@ location /remote-gateway {
 - "Import Clients" imports the group set in "Computers group DN", or every computer of the domain when it is empty.
 
 ## Agent
-A program on the computers that connects to the panel, so no port has to be open on them and no firewall has to be changed. A computer with a connected agent gets the "Remote control" and "Connect (agent)" buttons, the others keep SSH, RDP or VNC.
+A program on the computers that connects to the panel, so no port has to be open on them and no firewall has to be changed. A click on a device in the list opens its page. A computer with a connected agent has "Remote control" there, the others keep SSH, RDP or VNC. "Agent data", also in the list, opens what the agent tells.
 
 ### Set up
 - The gateway has to work (see Remote access). The agents use the same nginx block, `/remote-gateway`, so nothing has to be added.
@@ -124,11 +124,11 @@ A program on the computers that connects to the panel, so no port has to be open
 
 ### What it can do
 - Overview: hardware (with the serial number), system, security (firewall, disk encryption, Secure Boot, antivirus), load, memory, disks, network, battery, displays and who is logged in. What a computer does not tell is left out.
-- While the computer is not connected, "Last known data" opens the overview (and the list of apps of a phone) as it was last known, with its time. The agent sends it when it connects and every 15 minutes (phones every hour), and what an administrator looks at is stored too. Only the last one is kept, in the database, and it is deleted with the agent. When the computer is back, the page connects by itself and shows live data.
+- While the computer is not connected, "Agent data" opens the overview (and the list of apps of a phone) as it was last known, with its time. The agent sends it when it connects and every 15 minutes (phones every hour), and what an administrator looks at is stored too. Only the last one is kept, in the database, and it is deleted with the agent. When the computer is back, the page connects by itself and shows live data.
 - Processes (end, pause, priority), services, logs (Event Viewer, journal and /var/log, MacOs system log), files (upload, download, rename, move, delete), certificates, the most used settings, restart and shutdown
 - Remote control: the screen, the mouse and the keyboard, without RDP or VNC turned on, or on Linux and MacOs a new terminal. Display, quality, key combinations, typing the clipboard, full screen
 - Desktop (RDP, VNC) and terminal (SSH) through the same connection: Remote Desktop, Screen Sharing or the SSH server has to be turned on, but may be closed in the firewall.
-- The user of the computer sees a notice on top of the screen with the name of the administrator while somebody is connected. Its text can be changed in the settings. It cannot be turned off; if it cannot be shown, the administrator is told. On Linux everybody who is logged in on a terminal (console or SSH) gets it as a line of text, and a desktop where the window cannot open gets a notification.
+- The user of the computer sees a notice on top of the screen with the name of the administrator when somebody opens its files, its screen or a terminal (also Desktop through the agent). It stays until the remote control ends, or after files until the administrator leaves the page. The overview, processes, services, logs, certificates, settings, restart and shutdown are not told. Its text can be changed in the settings. It cannot be turned off; if it cannot be shown, the administrator is told. On Linux everybody who is logged in on a terminal (console or SSH) gets it as a line of text, and a desktop where the window cannot open gets a notification.
 - Who did what is written to the log of the gateway (`journalctl -u spherealm-gateway`) and of the computer (`data/agent.log` in the folder of the agent: /opt/spherealm-agent, /Library/SpheRealmAgent, C:\Program Files\SpheRealm Agent).
 
 ### Remote control
@@ -165,7 +165,7 @@ An app for phones and tablets (Android 8 or later, source in `android/`). It enr
 - Building it by hand also works (`cd android && ./gradlew assembleRelease`, signed with `android/keystore.properties`), then copy it to `storage/app/agents/spherealm-agent.apk`, or set AGENT_ANDROID_APP.
 - Settings, Agents, "Connect Android" makes a QR code. The page it opens installs the app and connects it. The app asks before it connects, and can disconnect itself.
 - A certificate of an own authority has to be installed on the phone first (Settings, Security, Install a certificate). "Certificate to trust" is not used by phones.
-- The user gets a notification with the name of the administrator while somebody is connected. If notifications are off, the administrator is told.
+- The user is only notified when an administrator asks for the screen, not when the data of the device is looked at.
 - Updates are installed by hand from the same page: the settings show which devices have an old version.
 - Allow running in the background (button in the app), otherwise Android may end the connection to save the battery.
 

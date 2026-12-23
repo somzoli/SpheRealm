@@ -57,7 +57,7 @@ export function card(picture, title, facts) {
 /** Ask before something that cannot be undone. Resolves to true, or to the text with an input. */
 export function ask(title, text, { confirm = 'OK', danger = false, input = null, type = 'text' } = {}) {
     return new Promise((resolve) => {
-        const field = input !== null && h('input', { className: 'sa-input', type, value: input, 'aria-label': title, autocomplete: 'off' });
+        const field = input === null ? null : h('input', { className: 'sa-input', type, value: input, 'aria-label': title, autocomplete: 'off' });
         const dialog = h('dialog', { className: 'sa-dialog', onclose: () => {
             dialog.remove();
             resolve(dialog.returnValue === 'ok' ? (field ? field.value : true) : null);

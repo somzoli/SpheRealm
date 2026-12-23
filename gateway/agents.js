@@ -85,6 +85,8 @@ export class Agents {
         if (!session?.browser) return;
         if (message.t === 'opened') {
             send(session.browser, { event: 'opened', notice: message.notice });
+        } else if (message.t === 'notice') {
+            send(session.browser, { event: 'notice', notice: message.notice });
         } else if (message.t === 'res') {
             session.waiting.delete(message.id);
             if (session.browser.bufferedAmount > MAX_WAITING) {
