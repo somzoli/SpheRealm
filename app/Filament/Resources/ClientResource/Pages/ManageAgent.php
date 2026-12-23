@@ -49,7 +49,10 @@ class ManageAgent extends Page
 
     protected function getHeaderActions(): array
     {
-        return [ClientResource::connectAction(throughAgent: true)->record($this->record)];
+        return [
+            ClientResource::connectAction(throughAgent: true)->record($this->record),
+            ClientResource::deviceAction()->record($this->record),
+        ];
     }
 
     /** Address for one connection to the agent. */

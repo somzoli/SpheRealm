@@ -133,6 +133,22 @@ class ClientResource extends Resource
         return auth()->user()->can('manageAgent', $record) && app(Agents::class)->isOnline($record->agent);
     }
 
+    private static function hasAgentData(Client $record): bool
+    {
+        return $record->agent && auth()->user()->can('manageAgent', $record);
+    }
+
+    /** The page of the device, with the direct connection for the time when its agent is not connected. */
+    public static function deviceAction(): Action
+    {
+        return Action::make('device')
+            ->label('Device')
+            ->icon('heroicon-o-computer-desktop')
+            ->color('gray')
+            ->visible(fn (Client $record) => self::canView($record))
+            ->url(fn (Client $record) => self::getUrl('view', ['record' => $record]));
+    }
+
     /** What the agent tells, or what it told last while it is not connected. */
     public static function agentDataAction(): Action
     {
@@ -140,7 +156,7 @@ class ClientResource extends Resource
             ->label('Agent data')
             ->icon('heroicon-o-cpu-chip')
             ->color('primary')
-            ->visible(fn (Client $record) => $record->agent && auth()->user()->can('manageAgent', $record))
+            ->visible(fn (Client $record) => self::hasAgentData($record))
             ->url(fn (Client $record) => self::getUrl('agent', ['record' => $record]));
     }
 
@@ -257,9 +273,13 @@ class ClientResource extends Resource
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->with('agent'))
-            // Remote control and the connections are on the page of the device.
+            // Without an agent, or the permission for it, the page of the device is left.
             ->recordAction(null)
-            ->recordUrl(fn (Client $record) => self::canView($record) ? self::getUrl('view', ['record' => $record]) : null)
+            ->recordUrl(fn (Client $record) => match (true) {
+                self::hasAgentData($record) => self::getUrl('agent', ['record' => $record]),
+                self::canView($record) => self::getUrl('view', ['record' => $record]),
+                default => null,
+            })
             ->columns([
                 Tables\Columns\TextColumn::make('name')
                 ->searchable()

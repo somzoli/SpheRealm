@@ -302,7 +302,7 @@ class AgentTest extends TestCase
 
     // ---------------------------------------------------------------------- Pages
 
-    public function test_row_of_a_device_opens_its_page_and_has_no_connect_buttons(): void
+    public function test_row_of_a_device_opens_its_agent_data_and_has_no_connect_buttons(): void
     {
         [$online, $offline] = [$this->agent('ON')->client, $this->agent('OFF')->client];
         $without = Client::create(['name' => 'BARE', 'type' => 'linux', 'ip' => '192.0.2.9']);
@@ -313,11 +313,16 @@ class AgentTest extends TestCase
             ->assertTableActionVisible('agentData', $online)->assertTableActionVisible('agentData', $offline)
             ->assertTableActionHidden('agentData', $without)->assertTableActionVisible('edit', $online);
         $table = $list->instance()->getTable();
-        $this->assertSame(ClientResource::getUrl('view', ['record' => $online]), $table->getRecordUrl($online));
+        foreach ([$online, $offline] as $client) {
+            $this->assertSame(ClientResource::getUrl('agent', ['record' => $client]), $table->getRecordUrl($client));
+            Livewire::test(ManageAgent::class, ['record' => $client->id])->assertOk()->assertActionVisible('device');
+        }
+        $this->assertSame(ClientResource::getUrl('view', ['record' => $without]), $table->getRecordUrl($without));
         $this->assertNull($table->getRecordAction($online));
 
         $this->signIn('ViewAny:Client', 'View:Client');
-        Livewire::test(ListClients::class)->assertTableActionHidden('agentData', $online);
+        $list = Livewire::test(ListClients::class)->assertTableActionHidden('agentData', $online);
+        $this->assertSame(ClientResource::getUrl('view', ['record' => $online]), $list->instance()->getTable()->getRecordUrl($online));
     }
 
     public function test_connect_buttons_of_the_device_page_depend_on_the_agent_and_the_permission(): void

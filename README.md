@@ -112,7 +112,7 @@ location /remote-gateway {
 - "Import Clients" imports the group set in "Computers group DN", or every computer of the domain when it is empty.
 
 ## Agent
-A program on the computers that connects to the panel, so no port has to be open on them and no firewall has to be changed. A click on a device in the list opens its page. A computer with a connected agent has "Remote control" there, the others keep SSH, RDP or VNC. "Agent data", also in the list, opens what the agent tells.
+A program on the computers that connects to the panel, so no port has to be open on them and no firewall has to be changed. A click on a device in the list opens its "Agent data", with "Remote control" while the agent is connected. Without an agent it opens the page of the device, which has SSH, RDP or VNC. "Device" on the agent page leads there too.
 
 ### Set up
 - The gateway has to work (see Remote access). The agents use the same nginx block, `/remote-gateway`, so nothing has to be added.
